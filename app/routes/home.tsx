@@ -3,7 +3,6 @@ import Bento from "../Bento";
 import Maps from "../Maps";
 import { PORTFOLIO } from "../portfolio";
 import { SIGNATURE } from "../signature";
-import { CTA } from "../cta";
 
 export function meta() {
   return [{ title: "dnhn canvas" }];
@@ -69,19 +68,13 @@ const SIGNATURE_JOKE = "Hey... that was my signature!";
 const SIGNATURE_JOKE_BUTTON = "Sign it again";
 const SIGNATURE_JOKE_MS = 7000; // how long the popup stays before it slides away by itself
 
-// ---- Hints for first-time visitors ----
-// 1) A pre-drawn "Draw here!" writes itself in the middle of the canvas right after the signature.
-// 2) After a visitor draws their first stroke, a small bar at the bottom tells them how to change tools.
-const CTA_ON = true; // false = no "Draw here!"
-const CTA_DELAY = 600; // ms after the signature finishes before it starts writing
-const CTA_DURATION = 1800; // ms the writing takes
-const CTA_COLOR = "#48dbfb"; // the same cyan as the default brush
-const CTA_WIDTH_VW = 14; // width as a % of the window width...
-const CTA_MIN_W = 150; // ...but never smaller than this (px)...
-const CTA_MAX_W = 230; // ...or bigger than this (px)
-const CTA_CENTER_X = 0.5; // where its middle sits, as a fraction of the window (0 = left / top, 1 = right / bottom)
-const CTA_CENTER_Y = 0.55;
-const CTA_MIN_PEN = 5; // thinnest pen (px) so the hint never gets hairline-thin on small screens
+// ---- Hints for first-time visitors (small bars that slide up from the bottom) ----
+// 1) Right after the signature: a bar tells them the whole page is a canvas they can draw on.
+// 2) After a visitor draws their first stroke: a bar tells them how to change tools.
+const DRAW_TIP_ON = true; // false = no "draw anything" bar
+const DRAW_TIP_DELAY = 600; // ms after the signature finishes before the bar slides up
+const DRAW_TIP_MS = 10000; // how long it stays before it slides away by itself
+const DRAW_TIP_TEXT = "Go ahead, draw anything on this canvas";
 const TIP_ON = true; // false = no tools bar
 const TIP_DELAY = 700; // ms after the first stroke before the bar slides up
 const TIP_MS = 10000; // how long the bar stays before it slides away by itself
@@ -712,17 +705,17 @@ export default function Home() {
   const sigRef = useRef({ ids: new Set<number>(), signed: false, present: false }); // which strokes are the signature, and is it still there
   const sigStartedRef = useRef(false); // the page-open signing only happens once
   // The little bar at the bottom: "that was my signature" joke, or the tools tip
-  const [toast, setToast] = useState<"sig" | "tips" | null>(null);
+  const [toast, setToast] = useState<"sig" | "tips" | "draw" | null>(null);
   useEffect(() => {
     if (!toast) return;
-    const id = window.setTimeout(() => setToast(null), toast === "sig" ? SIGNATURE_JOKE_MS : TIP_MS);
+    const id = window.setTimeout(() => setToast(null), toast === "sig" ? SIGNATURE_JOKE_MS : toast === "draw" ? DRAW_TIP_MS : TIP_MS);
     return () => window.clearTimeout(id);
   }, [toast]);
   const touchedRef = useRef(false); // the visitor already put a finger / pen on the canvas
   const firstDrawRef = useRef(false); // the visitor already drew a stroke
   const menuSeenRef = useRef(false); // the visitor already opened the tools menu
   const hintsOffRef = useRef(false); // this browser has seen the hints before
-  const ctaStartedRef = useRef(false); // "Draw here!" only writes once per page load
+  const drawTipShownRef = useRef(false); // the "draw anything" bar only shows once per page load
 
   // ---- Greeting text (right-click it, or long-press on a phone, to edit) ----
   const [greeting, setGreeting] = useState(DEFAULT_GREETING);
@@ -869,7 +862,7 @@ export default function Home() {
     if (!menu) return;
     menuSeenRef.current = true;
     rememberHints();
-    setToast((t) => (t === "tips" ? null : t));
+    setToast((t) => (t === "tips" || t === "draw" ? null : t));
   }, [menu]);
 
   // Load saved theme (or follow the system setting the first time)
@@ -1020,8 +1013,7 @@ export default function Home() {
     // The signature while it is being written: `op` is the finished shape, `strokes` the pen's route, `partial` how far the pen got
     let signing: { op: StrokeOp; strokes: StrokeOp[]; partial: StrokeOp[]; left: number; top: number; pw: number; ph: number; raf: number } | null = null;
     let revealLayer: HTMLCanvasElement | null = null;
-    let writing: { strokes: StrokeOp[]; partial: StrokeOp[]; raf: number } | null = null; // "Draw here!" being written right now
-    let ctaTimer = 0;
+    let drawTipTimer = 0;
     let tipTimer = 0;
     let sigTimer = 0;
     let lpTimer = 0; // long-press timer (touch)
@@ -1109,9 +1101,6 @@ export default function Home() {
       // The signature while it is still being written (it joins the history once it is finished)
       if (signing && activeCanvasRef.current === "c1") {
         drawReveal(ctx, signing, col);
-      }
-      if (writing && activeCanvasRef.current === "c1") {
-        for (const st of writing.partial) paintStroke(ctx, st.brush, st.pts, st.seed, col);
       }
     };
 
@@ -1271,76 +1260,18 @@ export default function Home() {
       d.cursor = d.ops.length;
       redraw();
       sync();
-      scheduleCta(CTA_DELAY); // "Draw here!" comes right after the signature
+      scheduleDrawTip(DRAW_TIP_DELAY); // the "draw anything" bar comes right after the signature
     }
 
-    // ----- "Draw here!" hint -----
-    // Pre-drawn handwriting in the default brush colour. Its strokes go into the history, so it can be erased, selected and moved.
-    function finishCta() {
-      const w = writing;
-      if (!w) return;
-      cancelAnimationFrame(w.raf);
-      writing = null;
-      const d = dataRef.current.get("c1");
-      if (!d) return;
-      d.ops.length = d.cursor;
-      for (const st of w.strokes) d.ops.push(st);
-      d.cursor = d.ops.length;
-      redraw();
-      sync();
-    }
-
-    function finishAnimations() {
-      finishSigning();
-      finishCta();
-    }
-
-    function scheduleCta(ms: number) {
-      if (!CTA_ON || ctaStartedRef.current || touchedRef.current || hintsOffRef.current) return;
-      window.clearTimeout(ctaTimer);
-      ctaTimer = window.setTimeout(startCta, ms);
-    }
-
-    function startCta() {
-      if (!CTA_ON || ctaStartedRef.current || touchedRef.current || hintsOffRef.current) return;
-      ctaStartedRef.current = true;
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      const W = Math.min(CTA_MAX_W, Math.max(CTA_MIN_W, (vw * CTA_WIDTH_VW) / 100));
-      const k = W / CTA.w;
-      const left = vw * CTA_CENTER_X - W / 2;
-      const top = vh * CTA_CENTER_Y - (CTA.h * k) / 2;
-      const brush: Brush = { color: CTA_COLOR, style: "solid", size: Math.max(CTA_MIN_PEN, CTA.pen * k) };
-      const strokes: StrokeOp[] = CTA.strokes.map((flat) => {
-        strokeIdRef.current += 1;
-        const pts: Pt[] = [];
-        for (let i = 0; i < flat.length; i += 2) pts.push({ x: left + flat[i] * k, y: top + flat[i + 1] * k });
-        return { kind: "stroke", id: strokeIdRef.current, brush, seed: 1, pts };
-      });
-      writing = { strokes, partial: [], raf: 0 };
-      if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        finishCta();
-        return;
-      }
-      const spans = planPen(strokes, CTA_DURATION, 60);
-      const startAt = performance.now();
-      const frame = (now: number) => {
-        const w = writing;
-        if (!w) return;
-        if (current || moving) {
-          w.raf = requestAnimationFrame(frame);
-          return;
-        }
-        const r = penAt(strokes, spans, now - startAt);
-        w.partial = r.partial;
-        if (r.done) {
-          finishCta();
-        } else {
-          redraw();
-          w.raf = requestAnimationFrame(frame);
-        }
-      };
-      writing.raf = requestAnimationFrame(frame);
+    // ----- "Draw anything" bar -----
+    function scheduleDrawTip(ms: number) {
+      if (!DRAW_TIP_ON || drawTipShownRef.current || touchedRef.current || hintsOffRef.current) return;
+      window.clearTimeout(drawTipTimer);
+      drawTipTimer = window.setTimeout(() => {
+        if (drawTipShownRef.current || touchedRef.current) return;
+        drawTipShownRef.current = true;
+        setToast((t) => (t === null ? "draw" : t)); // never cover the signature joke
+      }, ms);
     }
 
     // The visitor's first real stroke: remember it, and a moment later show the tools tip
@@ -1555,7 +1486,7 @@ export default function Home() {
 
     actionsRef.current = {
       undo: () => {
-        finishAnimations();
+        finishSigning();
         const d = cur();
         if (current || moving || d.cursor === 0) return;
         d.cursor -= 1;
@@ -1564,7 +1495,7 @@ export default function Home() {
         sync();
       },
       redo: () => {
-        finishAnimations();
+        finishSigning();
         const d = cur();
         if (current || moving || d.cursor >= d.ops.length) return;
         d.cursor += 1;
@@ -1573,7 +1504,7 @@ export default function Home() {
         sync();
       },
       clear: () => {
-        finishAnimations();
+        finishSigning();
         if (current || moving) return;
         commit({ kind: "clear" });
         setSelection(null);
@@ -1595,7 +1526,7 @@ export default function Home() {
         setToast(null);
       },
       deleteSelection: () => {
-        finishAnimations();
+        finishSigning();
         const s = selRef.current;
         if (!s || current || moving) return;
         commit({ kind: "delete", ids: s.ids });
@@ -1663,9 +1594,10 @@ export default function Home() {
     const onDown = (e: PointerEvent) => {
       if (!e.isPrimary || e.button !== 0 || e.ctrlKey || menuOpenRef.current || !onCanvasRef.current) return;
       if (editingRef.current) return; // first click while editing text just finishes the edit
-      touchedRef.current = true; // they found the canvas on their own: no need for "Draw here!"
-      window.clearTimeout(ctaTimer);
-      finishAnimations(); // touching the canvas while it is writing: it finishes instantly, then your stroke starts
+      touchedRef.current = true; // they found the canvas on their own: no need for the "draw anything" bar
+      window.clearTimeout(drawTipTimer);
+      setToast((t) => (t === "draw" ? null : t));
+      finishSigning(); // touching the canvas while it is signing: it finishes instantly, then your stroke starts
       const p = { x: e.clientX, y: e.clientY };
       canvas.setPointerCapture(e.pointerId);
 
@@ -1919,7 +1851,7 @@ export default function Home() {
     window.addEventListener("pointercancel", onGlobalUp);
     window.addEventListener("keydown", onKey);
 
-    // Sign the canvas a beat after the page opens (once per visit). "Draw here!" follows the signature.
+    // Sign the canvas a beat after the page opens (once per visit). The "draw anything" bar follows the signature.
     hintsOffRef.current = hintsSeen();
     if (SIGNATURE_ON && !sigStartedRef.current) {
       sigTimer = window.setTimeout(() => {
@@ -1927,17 +1859,15 @@ export default function Home() {
         startSigning();
       }, SIGNATURE_DELAY);
     } else if (!SIGNATURE_ON) {
-      scheduleCta(SIGNATURE_DELAY);
+      scheduleDrawTip(SIGNATURE_DELAY);
     }
 
     return () => {
       window.clearTimeout(sigTimer);
-      window.clearTimeout(ctaTimer);
+      window.clearTimeout(drawTipTimer);
       window.clearTimeout(tipTimer);
       if (signing) cancelAnimationFrame(signing.raf);
-      if (writing) cancelAnimationFrame(writing.raf);
       signing = null;
-      writing = null;
       cancelAnimationFrame(liveRaf);
       cancelLongPress();
       window.removeEventListener("resize", resize);
@@ -2226,7 +2156,7 @@ export default function Home() {
         .sig-toast button.sig-x { background: transparent; color: var(--muted); padding: 6px 9px; }
         .sig-toast button.sig-x:hover { color: var(--fg); }
         @media (max-width: 600px) {
-          .sig-toast { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); font-size: 13px; }
+          .sig-toast { bottom: calc(112px + env(safe-area-inset-bottom, 0px)); font-size: 13px; } /* sits above the signature */
         }
         .pie-dark { fill: var(--pie-bg); stroke: var(--border); stroke-width: 1; transition: fill 0.12s; }
         .pie-dark:hover { fill: var(--pie-hover); }
@@ -2557,13 +2487,15 @@ export default function Home() {
       {/* Bar that slides up from the bottom: the "that was my signature" joke, or the tools tip */}
       {toast && onCanvas && (
         <div key={toast} className="sig-toast" role="status" onContextMenu={(e) => e.stopPropagation()}>
-          <span>{toast === "sig" ? SIGNATURE_JOKE : touchUI ? TIP_TEXT_TOUCH : TIP_TEXT}</span>
-          <button
-            className="clickable"
-            onClick={() => (toast === "sig" ? actionsRef.current.resign() : actionsRef.current.openMenuCenter())}
-          >
-            {toast === "sig" ? SIGNATURE_JOKE_BUTTON : TIP_BUTTON}
-          </button>
+          <span>{toast === "sig" ? SIGNATURE_JOKE : toast === "draw" ? DRAW_TIP_TEXT : touchUI ? TIP_TEXT_TOUCH : TIP_TEXT}</span>
+          {toast !== "draw" && (
+            <button
+              className="clickable"
+              onClick={() => (toast === "sig" ? actionsRef.current.resign() : actionsRef.current.openMenuCenter())}
+            >
+              {toast === "sig" ? SIGNATURE_JOKE_BUTTON : TIP_BUTTON}
+            </button>
+          )}
           <button className="clickable sig-x" aria-label="Dismiss" onClick={() => setToast(null)}>
             ✕
           </button>
