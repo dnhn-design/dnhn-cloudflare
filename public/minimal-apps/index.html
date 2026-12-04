@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Spot Drop, Tasker, Vision Aid</title>
+<link rel="icon" type="image/webp" href="assets/sd-icon.webp">
 <style>
 :root{--f:"Helvetica Neue",Helvetica,Arial,"Liberation Sans",sans-serif;--w:#fff;--b:#000;--g:#8a8a8e}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -240,6 +241,8 @@ function go(k,first){
  place();
  try{if(location.hash!=='#'+k)history.replaceState(null,'','#'+k)}catch(e){try{location.hash=k}catch(_){}}
  document.title=P[k].name;
+ let fav=document.querySelector('link[rel=icon]');if(!fav){fav=document.createElement('link');fav.rel='icon';document.head.appendChild(fav)}
+ fav.type='image/webp';fav.href=A+P[k].icon;
  if(first){render(k);return}
  app.classList.add('out');
  setTimeout(()=>{window.scrollTo({top:0,behavior:'instant'});render(k);app.classList.remove('out')},300);
