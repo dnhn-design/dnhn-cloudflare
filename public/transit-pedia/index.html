@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transit-pedia</title>
+<meta name="description" content="One map of American transit, from the whole country down to a single route.">
+<link rel="icon" href="img/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+  /* Single dark world. Layout: huge title, big shot, 2-col problem/solution, sticky zoom story, single-column features. */
+  :root {
+    --bg: #0b0c0f;
+    --fg: #ffffff;
+    --muted: rgba(255,255,255,.62);
+    --line: rgba(255,255,255,.14);
+    --accent: #d90f0f;
+    --font: Inter, "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --pad: clamp(20px, 5vw, 72px);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html { background: var(--bg); scroll-behavior: smooth; }
+  body { background: var(--bg); color: var(--fg); font-family: var(--font); -webkit-font-smoothing: antialiased; line-height: 1.5; overflow-x: hidden; }
+  img { display: block; width: 100%; height: auto; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
+  h1, h2, h3 { text-wrap: balance; }
+
+  /* Nav */
+  .nav {
+    position: fixed; inset: 0 0 auto 0; z-index: 10;
+    display: flex; align-items: center; justify-content: flex-end;
+    padding: 14px var(--pad);
+    background: linear-gradient(var(--bg), rgba(11,12,15,0));
+  }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 700; font-size: 15px; letter-spacing: -.01em; }
+  .brand img { width: 28px; height: 28px; border-radius: 6px; }
+  .nav .live { opacity: 0; pointer-events: none; font-size: 14px; text-decoration: none; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: rgba(11,12,15,.6); backdrop-filter: blur(8px); transition: background .2s, border-color .2s; }
+  .nav .live:hover { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+
+  /* Hero */
+  .intro { position: relative; }
+  .stage { position: sticky; top: 0; padding: clamp(88px, 14vh, 150px) var(--pad) 0; }
+  .spacer { height: 0; }
+  html.locked, html.locked body { overflow: hidden; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .lockup {
+    font-size: clamp(34px, 14.7vw, 340px);
+    display: flex; align-items: center; gap: 0; width: max-content;
+    font-weight: 800; letter-spacing: -.045em; line-height: 1; white-space: nowrap;
+    text-decoration: none; color: var(--fg);
+  }
+  .lockup img { width: 0; height: 0; opacity: 0; flex: none; border-radius: .17em; }
+  .lockup .t { display: block; overflow: hidden; padding: 0 .04em .1em 0; }
+  .lockup .t span { display: inline-block; animation: rise .9s .1s cubic-bezier(.2,.8,.2,1) both; }
+  .lockup.ph { visibility: hidden; }
+  .lockup.fixed { opacity: 0; position: fixed; left: 0; top: 0; z-index: 12; transform-origin: 0 0; will-change: transform; }
+  @keyframes rise { from { transform: translateY(45%); } to { transform: none; } }
+  .slot { margin-top: clamp(20px, 4vw, 56px); aspect-ratio: 2400 / 1438; width: 100%; }
+  .shot { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: #111318; }
+    #heroWrap { position: absolute; z-index: 1; left: 0; top: 0; width: 56px; height: 56px; will-change: transform, left, top, width, height; transform-origin: 50% 0; transition: transform .12s ease-out; }
+  #heroWrap.tile { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: none; transform-origin: 50% 50%; }
+  #heroWrap.tile:focus-visible { outline-offset: 6px; border-radius: 22%; }
+  #heroShot { position: relative; width: 100%; height: 100%; background: #d50202; background-clip: padding-box; box-shadow: var(--sx, 0px) var(--sy, 30px) 90px rgba(110,150,255,var(--sa, .10)); transition: box-shadow .2s ease-out, border-color .2s; }
+  #heroShot > .map { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; will-change: transform; transition: transform .12s ease-out; }
+  #heroShot > .intro-logo { position: absolute; inset: 0; margin: auto; width: 120px; height: 120px; will-change: transform, opacity; }
+  .badge { opacity: 0; position: absolute; right: clamp(16px, 4vw, 64px); bottom: calc(clamp(44px, 5.2vw, 84px) / -2); width: clamp(44px, 5.2vw, 84px); height: auto; border-radius: 22%; border: 3px solid var(--bg); box-shadow: 0 12px 30px rgba(0,0,0,.5); will-change: transform; z-index: 2; }
+  #heroShot::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(900px circle at var(--mx, 50%) var(--my, 40%), rgba(255,255,255,var(--ga, .08)) 0%, rgba(140,170,255,calc(var(--ga, .08) * .4)) 35%, transparent 65%);
+  }
+
+  /* Problem / Solution */
+  .split { padding: clamp(100px, 16vw, 240px) var(--pad); display: grid; grid-template-columns: 1fr 1fr; gap: clamp(32px, 6vw, 120px); }
+  .split > div { border-top: 1px solid var(--line); padding-top: 28px; }
+  .split h2, .feature h3 { font-weight: 700; font-size: clamp(28px, 3.6vw, 56px); line-height: 1.05; letter-spacing: -.03em; }
+  .split p, .feature p { margin-top: 20px; max-width: 30em; color: var(--muted); font-size: clamp(16px, 1.3vw, 20px); }
+  .big { margin-top: 36px; display: flex; align-items: baseline; gap: 12px; }
+  .big b { font-size: clamp(64px, 9vw, 140px); font-weight: 800; letter-spacing: -.05em; line-height: .9; font-variant-numeric: tabular-nums; }
+  .big span { color: var(--muted); font-size: clamp(16px, 1.3vw, 20px); }
+
+  /* Zoom story */
+  .zoom { position: relative; height: 480vh; }
+  .zoom-stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; display: grid; place-items: center; padding: 68px var(--pad) 150px; }
+  .layers { position: relative; width: min(100%, calc((100svh - 230px) * 1.669)); aspect-ratio: 2400 / 1438; overflow: hidden; border-radius: 14px; border: 1px solid var(--line); background: #111318; }
+  .layer { position: absolute; inset: 0; opacity: 0; will-change: transform, opacity; transform-origin: 50% 50%; }
+  .layer:first-child { opacity: 1; }
+  .layer .shot { height: 100%; border: 0; border-radius: 0; }
+  .layer img { height: 100%; object-fit: cover; }
+  .zoom-cap { position: absolute; left: var(--pad); bottom: 28px; max-width: min(520px, calc(100% - 140px)); }
+  .zoom-cap h3 { font-weight: 700; font-size: clamp(24px, 3vw, 44px); letter-spacing: -.03em; line-height: 1.05; }
+  .zoom-cap p { margin-top: 8px; color: var(--muted); font-size: clamp(15px, 1.2vw, 18px); }
+  .zoom-cap .swap { transition: opacity .25s ease, transform .25s ease; }
+  .zoom-cap .swap.out { opacity: 0; transform: translateY(6px); }
+  .levels { position: absolute; right: var(--pad); bottom: 32px; display: flex; flex-direction: column; gap: 10px; align-items: flex-end; list-style: none; padding: 0; }
+  .levels li { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); transition: color .25s; }
+  .levels li::after { content: ""; width: 18px; height: 2px; background: var(--line); transition: width .3s, background .3s; }
+  .levels li.on { color: var(--fg); }
+  .levels li.on::after { width: 36px; background: var(--accent); }
+
+  /* Features */
+  .features { padding: clamp(80px, 10vw, 160px) var(--pad) clamp(60px, 8vw, 120px); }
+  .feature { margin-bottom: clamp(100px, 16vw, 220px); }
+  .feature .text { max-width: 640px; margin-bottom: 32px; }
+  .feature .shot { position: relative; }
+  .feature .shot img[data-par] { transform: scale(1.1); will-change: transform; }
+  .pair { display: grid; grid-template-columns: 1.667fr 1.184fr; gap: 16px; }
+  .pair .shot { min-width: 0; }
+  .stack { display: grid; gap: 16px; }
+  .rise { transform: translateY(40px); transition: transform .9s cubic-bezier(.2,.8,.2,1); }
+  .rise.in { transform: none; }
+
+  footer { padding: 0 var(--pad) 72px; display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; color: var(--muted); font-size: 15px; }
+  footer .brand { color: var(--fg); }
+  footer a.go { color: var(--fg); text-decoration: none; border-bottom: 1px solid var(--line); }
+  footer a.go:hover { border-color: var(--fg); }
+
+  @media (max-width: 760px) {
+    .split { grid-template-columns: 1fr; gap: 64px; }
+    .pair { grid-template-columns: 1fr; }
+    .zoom { height: 420vh; }
+    .zoom-stage { padding-bottom: 150px; }
+    .layers { width: 100%; aspect-ratio: 4 / 3; }
+    .levels { flex-direction: row; right: auto; left: var(--pad); bottom: 112px; }
+    .levels li { font-size: 0; gap: 0; }
+    .levels li::after { width: 22px; }
+    .levels li.on::after { width: 40px; }
+    .zoom-cap { max-width: calc(100% - 2 * var(--pad)); bottom: 24px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .spacer { display: none; }
+    .stage { position: relative; }
+    .lockup .t span { animation: none; }
+    .zoom { height: auto; }
+    .zoom-stage { position: static; height: auto; display: block; padding: 0 var(--pad); }
+    .layers { aspect-ratio: auto; width: 100%; display: grid; gap: 16px; }
+    .layer { position: static; opacity: 1 !important; transform: none !important; }
+    .zoom-cap, .levels { display: none; }
+    .feature .shot img { transform: none !important; }
+    .rise { transform: none; transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <a class="live" href="https://dnhn-design.github.io/portfolio/">Open live site</a>
+</nav>
+
+<header class="intro" id="top">
+  <h1 class="sr">Transit-pedia</h1>
+  <div class="stage" id="stage">
+    <div class="lockup ph" id="ph" aria-hidden="true"><span class="t"><span>Transit-pedia</span></span></div>
+    <div class="slot" id="slot"></div>
+    <div id="heroWrap"><div class="shot" id="heroShot"><img class="map" src="img/country.webp" alt="Map of the United States with a dot for every transit system" width="2400" height="1438"><img class="intro-logo" id="introLogo" src="img/logo.png" alt="" width="192" height="192"></div><img class="badge" id="badge" src="img/logo.png" alt="" width="84" height="84"></div>
+  </div>
+  <div class="spacer" id="spacer"></div>
+  <a class="lockup fixed" id="lock" href="#top" aria-label="Transit-pedia, back to top"><img id="lockLogo" src="img/logo.png" alt="" width="192" height="192"><span class="t"><span>Transit-pedia</span></span></a>
+</header>
+
+<section class="split">
+  <div class="rise">
+    <h2>Problem</h2>
+    <p>American transit is barely known. Some systems deserve that, many don't. Maps are scattered across agency sites, PDFs and apps, so even locals can't see what exists.</p>
+  </div>
+  <div class="rise">
+    <h2>Solution</h2>
+    <p>One map at every scale. See the whole country at a glance, then keep zooming until you're on a single route.</p>
+    <div class="big"><b id="count" data-to="42">42</b><span>live maps</span></div>
+  </div>
+</section>
+
+<section class="zoom" id="zoom" aria-label="Zooming from the country to a single line">
+  <div class="zoom-stage">
+    <div class="layers" id="layers">
+      <div class="layer"><div class="shot"><img src="img/country.webp" alt="The whole country" width="2400" height="1438"></div></div>
+      <div class="layer"><div class="shot"><img loading="lazy" src="img/region.webp" alt="The New York region" width="2400" height="1438"></div></div>
+      <div class="layer"><div class="shot"><img loading="lazy" src="img/nyc-bus.webp" alt="Live New York buses" width="2400" height="1440"></div></div>
+      <div class="layer"><div class="shot"><img loading="lazy" src="img/metro-north.webp" alt="Metro-North lines and stations" width="2400" height="1440"></div></div>
+    </div>
+    <div class="zoom-cap"><div class="swap" id="capSwap"><h3 id="capT">The whole country</h3><p id="capP">Every system, one view. Pick a dot.</p></div></div>
+    <ol class="levels" id="levels" aria-hidden="true">
+      <li class="on">Country</li><li>Region</li><li>System</li><li>Line</li>
+    </ol>
+  </div>
+</section>
+
+<main class="features">
+  <section class="feature">
+    <div class="text rise"><h3>Local fare cards</h3><p>Every city pays differently. The cards show it.</p></div>
+    <div class="stack"><div class="shot"><img loading="lazy" src="img/cards.webp" alt="Fare cards from cities around the world" width="2400" height="647"></div>
+      <div class="shot"><img loading="lazy" src="img/nyc-cards.webp" alt="New York MetroCard and OMNY" width="2400" height="403"></div></div>
+  </section>
+
+  <section class="feature">
+    <div class="text rise"><h3>Live vehicles</h3><p>Trains and buses move on the map, on a real schedule. Pick a day and a time.</p></div>
+    <div class="pair">
+      <div class="shot"><img loading="lazy" src="img/lirr.webp" alt="Long Island Rail Road lines and next departures" width="2400" height="1440"></div>
+      <div class="shot"><img loading="lazy" src="img/nj-rail.webp" alt="New Jersey rail lines with station names and a train 3888 tooltip" width="1600" height="1352"></div>
+    </div>
+  </section>
+
+  <section class="feature">
+    <div class="text rise"><h3>Small systems too</h3><p>San Juan's Tren Urbano gets the same treatment as the New York subway.</p></div>
+    <div class="shot"><img loading="lazy" data-par src="img/san-juan.webp" alt="San Juan Tren Urbano and bus routes" width="2400" height="1440"></div>
+  </section>
+</main>
+
+<footer>
+  <a class="brand" href="#top"><img src="img/logo.png" alt="" width="28" height="28">Transit-pedia</a>
+  <a class="go" href="https://dnhn-design.github.io/portfolio/">Open live site</a>
+</footer>
+
+<script>
+(function () {
+  var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var clamp = function (v, a, b) { return Math.min(b, Math.max(a, v)); };
+
+  // Hero: image grows as you scroll, and tilts toward the pointer.
+  var introLogo = document.getElementById('introLogo'), slot = document.getElementById('slot'), spacer = document.getElementById('spacer'), navLive = document.querySelector('.nav .live'), stage = document.getElementById('stage'), I = { x: 0, y: 0, w: 56, h: 56 };
+  var hero = document.getElementById('heroWrap'), mapImg = document.querySelector('#heroShot > .map'), heroShot = document.getElementById('heroShot'), badge = document.getElementById('badge');
+  var mx = 0, my = 0, ip = reduce ? 1 : 0, opening = false;
+
+  // Tile phase: the logo is an app icon. Springs give it weight on hover, press and release.
+  var P = { s: 1, rx: 0, ry: 0, y: 0 }, V = { s: 0, rx: 0, ry: 0, y: 0 }, T = { s: 1, rx: 0, ry: 0, y: 0 };
+  var hover = false, down = false, last = 0, raf = 0;
+  function tileTransform() {
+    return 'translateY(' + P.y.toFixed(2) + 'px) scale(' + P.s.toFixed(4) + ') perspective(700px) rotateX(' + P.rx.toFixed(2) + 'deg) rotateY(' + P.ry.toFixed(2) + 'deg)';
+  }
+  function tileAim(e) {
+    var r = hero.getBoundingClientRect();
+    var x = clamp((e.clientX - r.left) / r.width, 0, 1) * 2 - 1, y = clamp((e.clientY - r.top) / r.height, 0, 1) * 2 - 1;
+    T.ry = x * 14; T.rx = -y * 14;
+  }
+  function tileTargets(t) {
+    if (opening) { T.s = 1; T.rx = T.ry = 0; T.y = 0; return; }
+    T.s = down ? .88 : hover ? 1.07 : 1;
+    T.y = down ? 2 : hover ? -5 : Math.sin(t / 900) * 3.5;
+    if (!hover) { T.rx = T.ry = 0; }
+  }
+  function tick(t) {
+    var dt = Math.min(.032, (t - (last || t)) / 1000); last = t;
+    tileTargets(t);
+    for (var k in P) {
+      var a = -320 * (P[k] - T[k]) - 17 * V[k];
+      V[k] += a * dt; P[k] += V[k] * dt;
+    }
+    draw();
+    raf = ip < 1 ? requestAnimationFrame(tick) : 0;
+  }
+  function startTile() { if (!raf) { last = 0; raf = requestAnimationFrame(tick); } }
+  function beginOpen() {
+    if (opening || ip >= 1) return;
+    opening = true; down = false; hover = false;
+    V.s += 4.5;                              // release pop
+    setTimeout(function () {
+      var t0 = performance.now(), DUR = 1150;
+      (function step(t) {
+        ip = clamp((t - t0) / DUR, 0, 1);
+        if (ip < 1) { requestAnimationFrame(step); return; }
+        finishOpen();
+      })(t0);
+    }, 130);
+  }
+  function finishOpen() {
+    ip = 1; opening = false;
+    document.documentElement.classList.remove('locked');
+    hero.classList.remove('tile'); hero.removeAttribute('role'); hero.removeAttribute('tabindex'); hero.removeAttribute('aria-label');
+    hero.style.transform = '';
+    draw();
+  }
+  if (!reduce) {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    scrollTo({ top: 0, behavior: 'instant' });
+    document.documentElement.classList.add('locked');
+    hero.classList.add('tile'); hero.setAttribute('role', 'button'); hero.setAttribute('tabindex', '0'); hero.setAttribute('aria-label', 'Open Transit-pedia');
+    hero.addEventListener('pointerenter', function (e) { if (ip === 0 && !opening) { hover = true; tileAim(e); startTile(); } });
+    hero.addEventListener('pointerdown', function (e) { if (ip === 0 && !opening) { down = true; tileAim(e); startTile(); } });
+    addEventListener('pointerup', function () { down = false; });
+    hero.addEventListener('click', beginOpen);
+    hero.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && ip === 0) { e.preventDefault(); beginOpen(); startTile(); } });
+    startTile();
+  }
+  hero.addEventListener('pointermove', function (e) {
+    if (ip < .95) { if (ip === 0 && !opening) { hover = true; tileAim(e); } return; }
+    var r = hero.getBoundingClientRect();
+    var x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    heroShot.style.setProperty('--mx', x * 100 + '%'); heroShot.style.setProperty('--my', y * 100 + '%');
+    heroShot.style.setProperty('--ga', .34); heroShot.style.setProperty('--sa', .30);
+    heroShot.style.setProperty('--sx', (-(x - .5) * 90) + 'px'); heroShot.style.setProperty('--sy', (30 - (y - .5) * 50) + 'px');
+    heroShot.style.borderColor = 'rgba(255,255,255,.35)';
+    heroShot.firstElementChild.style.transform = 'scale(1.07) translate(' + (-(x - .5) * 28) + 'px,' + (-(y - .5) * 20) + 'px)';
+    mx = (x - .5) * 2; my = (y - .5) * 2; draw();
+  });
+  hero.addEventListener('pointerleave', function () {
+    if (ip < .95) { hover = false; down = false; return; }
+    mx = my = 0; draw();
+    ['--ga', '--sa', '--sx', '--sy'].forEach(function (k) { heroShot.style.removeProperty(k); });
+    heroShot.style.borderColor = ''; heroShot.firstElementChild.style.transform = '';
+  });
+
+  // Zoom story
+  var zoom = document.getElementById('zoom');
+  var layers = [].slice.call(document.querySelectorAll('#layers .layer'));
+  var levels = [].slice.call(document.querySelectorAll('#levels li'));
+  var capT = document.getElementById('capT'), capP = document.getElementById('capP'), swap = document.getElementById('capSwap');
+  var copy = [
+    ['The whole country', 'Every system, one view. Pick a dot.'],
+    ['Zoom into a region', 'Regions open into their systems.'],
+    ['See the system', 'Every bus and train, moving live.'],
+    ['Down to the line', 'Stations, branches and where each train is.']
+  ];
+  var cur = -1;
+  function setLevel(i) {
+    if (i === cur) return; cur = i;
+    levels.forEach(function (l, k) { l.classList.toggle('on', k === i); });
+    swap.classList.add('out');
+    setTimeout(function () { capT.textContent = copy[i][0]; capP.textContent = copy[i][1]; swap.classList.remove('out'); }, 180);
+  }
+
+  var draw = function () {
+    var vh = innerHeight, sy = scrollY;
+
+    // hero scale 0.94 -> 1 over first screen; plus pointer tilt
+    badge.style.transform = 'translate(' + (mx * -16) + 'px,' + (my * -10 - sy * .12) + 'px) rotate(' + (sy * .08 + mx * 6) + 'deg)';
+    hero.style.transform = ip < 1 ? tileTransform() : 'perspective(1000px) rotateX(' + (-my * 6) + 'deg) rotateY(' + (mx * 7) + 'deg)';
+
+    // Intro: a logo-sized app tile opens into the hero image.
+    var vw = innerWidth;
+    var e = ip < .5 ? 4 * ip * ip * ip : 1 - Math.pow(-2 * ip + 2, 3) / 2;
+    var S0 = clamp(vw * .16, 110, 180), L = function (a, b) { return a + (b - a) * e; };
+    hero.style.left = L(vw / 2 - S0 / 2, I.x) + 'px';
+    hero.style.top = L(vh / 2 - S0 / 2, I.y) + 'px';
+    hero.style.width = L(S0, I.w) + 'px';
+    hero.style.height = L(S0, I.h) + 'px';
+    heroShot.style.borderRadius = L(S0 * .225, 14) + 'px';
+    var lg = 1 - clamp((ip - .08) / .35, 0, 1);
+    introLogo.style.width = introLogo.style.height = S0 + 'px';
+    introLogo.style.opacity = lg;
+    introLogo.style.transform = 'scale(' + (1 + .5 * (1 - lg)) + ')';
+    mapImg.style.opacity = clamp((ip - .22) / .5, 0, 1);
+    badge.style.opacity = clamp((ip - .85) / .15, 0, 1);
+    var fade = clamp((ip - .6) / .3, 0, 1);
+    lock.style.opacity = fade;
+    navLive.style.opacity = clamp((ip - .7) / .3, 0, 1);
+    navLive.style.pointerEvents = ip > .8 ? 'auto' : 'none';
+
+    if (!reduce) {
+      // zoom story
+      var r = zoom.getBoundingClientRect();
+      var p = clamp(-r.top / (r.height - vh), 0, 1);
+      var n = layers.length, L = p * (n - 1);
+      layers.forEach(function (el, i) {
+        var d = L - i, o, sc;
+        if (d < -1) { o = 0; sc = .85; }
+        else if (d < 0) { o = i === 0 ? 1 : 1 + d; sc = .85 + .15 * (1 + d); }
+        else if (d < 1) { o = 1 - d * 1.15; sc = 1 + .35 * d; }
+        else { o = 0; sc = 1.35; }
+        if (i === 0 && d < 0) { o = 1; sc = 1; }
+        el.style.opacity = clamp(o, 0, 1);
+        el.style.transform = 'scale(' + sc + ')';
+        el.style.zIndex = i === Math.floor(L) + 1 ? 2 : 1;
+      });
+      setLevel(Math.round(L));
+
+      // image parallax inside frames
+      document.querySelectorAll('img[data-par]').forEach(function (img) {
+        var b = img.parentNode.getBoundingClientRect();
+        if (b.bottom < 0 || b.top > vh) return;
+        var t = (b.top + b.height / 2 - vh / 2) / vh;
+        img.style.transform = 'scale(1.1) translateY(' + (t * -4) + '%)';
+      });
+    }
+  }
+
+
+  // Lockup: big in the hero, shrinks to the top-left as you scroll.
+  var lock = document.getElementById('lock'), ph = document.getElementById('ph'), logo = document.getElementById('lockLogo');
+  var G = {};
+  function measure() {
+    lock.style.transform = 'none';
+    I = { x: slot.offsetLeft, y: slot.offsetTop, w: slot.offsetWidth, h: slot.offsetHeight };
+    G.x = ph.offsetLeft; G.top = ph.offsetTop; G.h = ph.offsetHeight || 1;
+    G.fs = parseFloat(getComputedStyle(lock).fontSize); G.endH = 24; G.endY = 20; G.endS = G.endH / (1.1 * G.fs);
+    G.dist = Math.max(1, G.top - G.endY);
+    lock.style.top = '0px';
+  }
+  function drawLock() {
+    var rel = reduce ? scrollY : Math.max(0, scrollY - spacer.offsetHeight);
+    var p = clamp(rel / G.dist, 0, 1);
+    var e = p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    var sc = 1 + (G.endS - 1) * e;
+    var y = Math.max(G.endY, G.top - rel);
+    lock.style.transform = 'translate3d(' + G.x + 'px,' + y + 'px,0) scale(' + sc + ')';
+    var q = clamp((p - .35) / .65, 0, 1); q = q * q * (3 - 2 * q);
+    logo.style.width = logo.style.height = (1.1 * q) + 'em';
+    logo.style.marginRight = (.16 * q) + 'em';
+    logo.style.opacity = q;
+    logo.style.transform = 'rotate(' + (reduce ? 0 : (1 - q) * -270) + 'deg)';
+  }
+  var _draw = draw;
+  draw = function () { _draw(); drawLock(); };
+  measure();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { measure(); draw(); });
+  addEventListener('resize', function () { measure(); draw(); });
+
+  var ticking = false;
+  addEventListener('scroll', function () { if (!ticking) { ticking = true; requestAnimationFrame(function () { ticking = false; draw(); }); } }, { passive: true });
+  addEventListener('resize', draw);
+  draw();
+
+  // Rise-in, count-up
+  var io = new IntersectionObserver(function (es) {
+    es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+  }, { threshold: .15 });
+  document.querySelectorAll('.rise').forEach(function (el) { io.observe(el); });
+
+  var c = document.getElementById('count');
+  if (!reduce) {
+    var cio = new IntersectionObserver(function (es) {
+      if (!es[0].isIntersecting) return; cio.disconnect();
+      var to = +c.dataset.to, t0 = performance.now();
+      (function step(t) {
+        var k = clamp((t - t0) / 1200, 0, 1);
+        c.textContent = Math.round(to * (1 - Math.pow(1 - k, 3)));
+        if (k < 1) requestAnimationFrame(step);
+      })(t0);
+    }, { threshold: .6 });
+    cio.observe(c);
+  }
+})();
+</script>
+</body>
+</html>
