@@ -73,6 +73,9 @@ export type MapItem = {
 export type BentoProject = {
   title?: string; // heading on the divider line (leave out for a plain grid)
   collapsed?: boolean; // start folded
+  // Optional banner card between the title line and the pictures
+  banner?: { icons?: string[]; title?: string; body: string; url: string; cta?: string };
+  carousel?: boolean; // show the pictures one at a time in a single frame with side chevrons
   items: BentoItem[];
 };
 
@@ -213,16 +216,18 @@ export const PORTFOLIO: PortfolioTab[] = [
       },
       {
         title: "Minimal Apps",
+        banner: {
+          icons: ["/minimal-apps/assets/sd-icon.webp", "/minimal-apps/assets/tk-icon.webp", "/minimal-apps/assets/va-icon.webp"],
+          title: "Spot Drop · Tasker · Vision Aid",
+          body: "In the age of AI where execution has been democratized, I wanted to create apps that are intentional from the groundup that solves real issue with minimal, intentional interactions.",
+          url: "/minimal-apps/",
+          cta: "Explore the prototypes ↗",
+        },
+        carousel: true,
         items: [
-          { w: 2, h: 2, label: "image", src: "/images/prod2/2x2_1.png" },
-          { w: 2, h: 2, label: "image", src: "/images/prod2/2x2_2.png" },
-          { w: 2, h: 2, label: "image", src: "/images/prod2/2x2_3.png" },
-          {
-            type: "text",
-            w: 2,
-            title: "About this project",
-            body: "In the age of AI where execution has been democratized, I wanted to create apps that are intentional from the groundup that solves real issue with minimal, intentional interactions.",
-          }
+          { w: 2, h: 2, label: "Spot Drop", src: "/images/prod2/2x2_1.png" },
+          { w: 2, h: 2, label: "Tasker", src: "/images/prod2/2x2_2.png" },
+          { w: 2, h: 2, label: "Vision Aid", src: "/images/prod2/2x2_3.png" },
         ],
       }
     ],
