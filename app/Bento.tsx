@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import type { BentoItem, BentoProject, BentoTab } from "./portfolio";
 
 // ---- Knobs --------------------------------------------------------------
@@ -106,26 +107,85 @@ function BentoGrid({ items }: { items: BentoItem[] }) {
   );
 }
 
+// Pictures shown large over a dimmed page, one at a time, with chevrons to move between them
+function Lightbox({ items, start, onClose }: { items: BentoItem[]; start: number; onClose: () => void }) {
+  const [i, setI] = useState(start);
+  const n = items.length;
+  const prev = () => setI((x) => (x + n - 1) % n);
+  const next = () => setI((x) => (x + 1) % n);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      if (e.key === "ArrowLeft") prev();
+      if (e.key === "ArrowRight") next();
+    };
+    window.addEventListener("keydown", onKey);
+    const o = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = o;
+    };
+  }, []);
+  const it = items[i];
+  const chev = (d: string) => (
+    <svg width="20" height="20" viewBox="0 0 18 18" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+  );
+  return createPortal(
+    <div className="lb" role="dialog" aria-modal="true" aria-label="Images" onClick={onClose}>
+      <style>{`
+        .lb { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.78); display: flex; align-items: center; justify-content: center; padding: 56px 16px; animation: lbIn .16s ease-out; }
+        @keyframes lbIn { from { opacity: 0; } to { opacity: 1; } }
+        .lb img { max-width: min(1230px, 100%); max-height: 100%; border-radius: 14px; display: block; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+        .lb-btn { position: absolute; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; padding: 0; color: #fff; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.22); backdrop-filter: blur(8px); cursor: pointer; }
+        .lb-btn:hover { background: rgba(255,255,255,.26); }
+        .lb-prev { left: 16px; top: 50%; transform: translateY(-50%); }
+        .lb-next { right: 16px; top: 50%; transform: translateY(-50%); }
+        .lb-x { right: 16px; top: 12px; font-size: 18px; }
+        .lb-count { position: absolute; bottom: 18px; left: 0; right: 0; text-align: center; font-size: 12.5px; color: rgba(255,255,255,.75); pointer-events: none; }
+        @media (max-width: 700px) { .lb { padding: 64px 8px; } .lb-prev, .lb-next { top: auto; bottom: 12px; transform: none; } .lb-prev { left: calc(50% - 56px); } .lb-next { right: calc(50% - 56px); } .lb-count { display: none; } }
+      `}</style>
+      <img src={it.src} alt={it.alt ?? it.label ?? ""} draggable={false} onClick={(e) => e.stopPropagation()} />
+      <button type="button" className="lb-btn lb-x" aria-label="Close" onClick={onClose}>✕</button>
+      <button type="button" className="lb-btn lb-prev" aria-label="Previous" onClick={(e) => { e.stopPropagation(); prev(); }}>{chev("M11 3L5 9l6 6")}</button>
+      <button type="button" className="lb-btn lb-next" aria-label="Next" onClick={(e) => { e.stopPropagation(); next(); }}>{chev("M7 3l6 6-6 6")}</button>
+      <div className="lb-count" aria-live="polite">{i + 1} / {n}</div>
+    </div>,
+    document.body
+  );
+}
+
 // One project: a title line with a chevron, and the grid underneath that folds away
 function Project({ project, tabId, index, showHeader }: { project: BentoProject; tabId: string; index: number; showHeader: boolean }) {
   const [open, setOpen] = useState(!project.collapsed);
   const bodyId = "bento-" + tabId + "-" + index;
   const b = project.banner;
+  const [show, setShow] = useState(false);
   const content = (
     <>
       {b && (
-        <a className="bento-banner clickable" href={b.url} target="_blank" rel="noopener" aria-label={b.label}>
+        <div className="bento-banner">
           {b.icons && (
             <span className="bento-banner-icons">
               {b.icons.map((ic) => (
-                <img key={ic.src} src={ic.src} alt={ic.alt} width={44} height={44} />
+                <img key={ic.src} src={ic.src} alt={ic.alt} width={64} height={64} />
               ))}
             </span>
           )}
-          {b.cta && <span className="bento-banner-cta">{b.cta}</span>}
-        </a>
+          <span className="bento-banner-actions">
+            {project.gallery && (
+              <button type="button" className="bento-banner-btn clickable" onClick={() => setShow(true)}>
+                Show Images
+              </button>
+            )}
+            <a className="bento-banner-btn clickable" href={b.url} target="_blank" rel="noopener" aria-label={b.label}>
+              {b.cta ?? "Open ↗"}
+            </a>
+          </span>
+        </div>
       )}
-      <BentoGrid items={project.items} />
+      {project.gallery ? null : <BentoGrid items={project.items} />}
+      {show && <Lightbox items={project.items} start={0} onClose={() => setShow(false)} />}
     </>
   );
 
@@ -279,12 +339,16 @@ export default function Bento({ tab }: { tab: BentoTab }) {
 
         /* Banner card */
         .bento-note { max-width: 1240px; margin: 0 auto 18px; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
-        .bento-banner { display: flex; align-items: center; gap: 18px; margin: 0 0 14px; padding: 14px 18px; background: #0a0c10; color: #fff; border: 1px solid var(--border); border-radius: 18px; text-decoration: none; transition: border-color .15s, transform .15s; }
-        .bento-banner:hover { border-color: #8a8a8e; transform: translateY(-1px); }
-        .bento-banner-icons { display: flex; gap: 8px; flex: none; }
-        .bento-banner-icons img { width: 44px; height: 44px; border-radius: 11px; }
-        .bento-banner-cta { margin-left: auto; flex: none; font-size: 12.5px; color: #9aa0aa; white-space: nowrap; }
-        
+        .bento-banner { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin: 0 0 14px; padding: 34px 28px; background: #0a0c10; color: #fff; border: 1px solid var(--border); border-radius: 18px; }
+        .bento-banner-icons { display: flex; gap: 12px; flex: none; }
+        .bento-banner-icons img { width: 64px; height: 64px; border-radius: 16px; }
+        .bento-banner-actions { margin-left: auto; display: flex; gap: 10px; flex-wrap: wrap; }
+        .bento-banner-btn { padding: 10px 18px; border-radius: 999px; font: inherit; font-size: 13.5px; font-weight: 600; color: #fff; text-decoration: none; white-space: nowrap; background: transparent; border: 1px solid rgba(255,255,255,.28); cursor: pointer; transition: background .15s, border-color .15s; }
+        .bento-banner-btn:hover { background: rgba(255,255,255,.12); border-color: #fff; }
+        .bento-banner-btn:last-child { background: #fff; color: #000; border-color: #fff; }
+        .bento-banner-btn:last-child:hover { background: #e6e6e6; }
+        @media (max-width: ${PHONE_MAX}px) { .bento-banner-actions { margin-left: 0; width: 100%; } }
+
         /* Collapsible projects */
         .bento-project + .bento-project { margin-top: ${PROJECT_GAP}px; }
         .bento-head {

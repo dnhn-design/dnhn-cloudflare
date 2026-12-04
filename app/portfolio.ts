@@ -74,6 +74,7 @@ export type BentoProject = {
   title?: string; // heading on the divider line (leave out for a plain grid)
   collapsed?: boolean; // start folded
   // Optional banner card between the title line and the pictures. Names are read aloud by screen readers only.
+  gallery?: boolean; // keep `items` out of the grid: they open large in a dimmed overlay from the banner's "Show Images" button
   banner?: { icons?: { src: string; alt: string }[]; label: string; url: string; cta?: string };
   items: BentoItem[];
 };
@@ -227,6 +228,7 @@ export const PORTFOLIO: PortfolioTab[] = [
           url: "/minimal-apps/",
           cta: "Enter Live Website ↗",
         },
+        gallery: true,
         items: [
           { w: 2, h: 2, label: "image", src: "/images/prod2/2x2_1.png" },
           { w: 2, h: 2, label: "image", src: "/images/prod2/2x2_2.png" },
