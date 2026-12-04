@@ -18,7 +18,7 @@ const BUTTON_ZOOM_STEP = 1.6; // zoom factor of the + and - buttons
 const DOUBLE_CLICK_ZOOM = 3; // double-click / double-tap zooms to this level (again = back to fit)
 const GRID_GAP = 6; // px between maps. Smaller = more seamless
 const TILE_RADIUS = 4; // px corner rounding of each map
-const EXPAND_MARGIN = 20; // px of dimmed page left around a map opened large
+const EXPAND_DIM = "rgba(0, 0, 0, 0.72)"; // backdrop behind a map opened large (any space the map does not fill)
 const DEFAULT_ROWS = [2, 1, 2, 2];
 const DEFAULT_ASPECT: { [n: number]: string } = { 1: "2 / 1", 2: "4 / 3" };
 const FALLBACK_ASPECT = "4 / 3";
@@ -459,11 +459,8 @@ function MapViewer({ item, topInset }: { item: MapItem; topInset: number }) {
         ref={viewerRef}
         className={"mv" + (expanded ? " mv-expanded" : "")}
         style={{
-          background: expanded ? "var(--bg)" : bg, // opened large it floats over the dimmed page, so it needs a solid fill
-          top: expanded ? topInset + EXPAND_MARGIN : undefined,
-          left: expanded ? EXPAND_MARGIN : undefined,
-          right: expanded ? EXPAND_MARGIN : undefined,
-          bottom: expanded ? EXPAND_MARGIN : undefined,
+          background: expanded ? EXPAND_DIM : bg, // opened large: the space around the map is a dimmed backdrop
+          top: expanded ? topInset : undefined,
           touchAction: expanded || zoomed ? "none" : "pan-y",
         }}
         tabIndex={item.src ? 0 : -1}
@@ -564,7 +561,7 @@ export default function Maps({ tab, topInset }: { tab: MapsTab; topInset: number
         .mv-host { box-sizing: border-box; position: relative; width: 100%; aspect-ratio: var(--aspect); border: 1px solid var(--border); border-radius: ${TILE_RADIUS}px; overflow: hidden; }
         .mv { position: absolute; inset: 0; overflow: hidden; outline: none; user-select: none; -webkit-user-select: none; }
         .mv:focus-visible { box-shadow: inset 0 0 0 2px var(--fg); }
-        .mv-expanded { position: fixed; z-index: 50; border-radius: 12px; box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.6); }
+        .mv-expanded { position: fixed; inset: 0; z-index: 50; }
         .mv-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
         .mv-stage canvas, .mv-stage img { width: 100%; height: 100%; display: block; }
         .mv-detail { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: none; pointer-events: none; }
