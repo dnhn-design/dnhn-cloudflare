@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { BentoItem, BentoProject, BentoTab } from "./portfolio";
 
 // ---- Knobs --------------------------------------------------------------
@@ -106,49 +106,6 @@ function BentoGrid({ items }: { items: BentoItem[] }) {
   );
 }
 
-// Pictures shown one at a time in a single frame. Swipe / scroll sideways, or use the side chevrons.
-function Carousel({ items }: { items: BentoItem[] }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [idx, setIdx] = useState(0);
-  const go = (i: number) => {
-    const el = ref.current;
-    if (el) el.scrollTo({ left: Math.max(0, Math.min(items.length - 1, i)) * el.clientWidth, behavior: "smooth" });
-  };
-  return (
-    <div className="bento-car" role="group" aria-roledescription="carousel">
-      <div
-        className="bento-car-track"
-        ref={ref}
-        tabIndex={0}
-        onScroll={(e) => setIdx(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowRight") go(idx + 1);
-          if (e.key === "ArrowLeft") go(idx - 1);
-        }}
-      >
-        {items.map((item, i) => (
-          <img key={i} src={item.src} alt={item.alt ?? item.label ?? ""} draggable={false} loading={i === 0 ? undefined : "lazy"} />
-        ))}
-      </div>
-      {idx > 0 && (
-        <button type="button" className="bento-car-btn prev clickable" aria-label="Previous" onClick={() => go(idx - 1)}>
-          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M11 3L5 9l6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-        </button>
-      )}
-      {idx < items.length - 1 && (
-        <button type="button" className="bento-car-btn next clickable" aria-label="Next" onClick={() => go(idx + 1)}>
-          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M7 3l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
-        </button>
-      )}
-      <div className="bento-car-dots" aria-hidden="true">
-        {items.map((_, i) => (
-          <i key={i} className={i === idx ? "on" : ""} />
-        ))}
-      </div>
-    </div>
-  );
-}
-
 // One project: a title line with a chevron, and the grid underneath that folds away
 function Project({ project, tabId, index, showHeader }: { project: BentoProject; tabId: string; index: number; showHeader: boolean }) {
   const [open, setOpen] = useState(!project.collapsed);
@@ -157,22 +114,18 @@ function Project({ project, tabId, index, showHeader }: { project: BentoProject;
   const content = (
     <>
       {b && (
-        <a className="bento-banner clickable" href={b.url} target="_blank" rel="noopener">
+        <a className="bento-banner clickable" href={b.url} target="_blank" rel="noopener" aria-label={b.label}>
           {b.icons && (
-            <span className="bento-banner-icons" aria-hidden="true">
-              {b.icons.map((src) => (
-                <img key={src} src={src} alt="" width={44} height={44} />
+            <span className="bento-banner-icons">
+              {b.icons.map((ic) => (
+                <img key={ic.src} src={ic.src} alt={ic.alt} width={44} height={44} />
               ))}
             </span>
           )}
-          <span className="bento-banner-text">
-            {b.title && <strong>{b.title}</strong>}
-            <span>{b.body}</span>
-          </span>
           {b.cta && <span className="bento-banner-cta">{b.cta}</span>}
         </a>
       )}
-      {project.carousel ? <Carousel items={project.items} /> : <BentoGrid items={project.items} />}
+      <BentoGrid items={project.items} />
     </>
   );
 
@@ -325,28 +278,13 @@ export default function Bento({ tab }: { tab: BentoTab }) {
         }
 
         /* Banner card */
+        .bento-note { max-width: 1240px; margin: 0 auto 18px; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
         .bento-banner { display: flex; align-items: center; gap: 18px; margin: 0 0 14px; padding: 14px 18px; background: #0a0c10; color: #fff; border: 1px solid var(--border); border-radius: 18px; text-decoration: none; transition: border-color .15s, transform .15s; }
         .bento-banner:hover { border-color: #8a8a8e; transform: translateY(-1px); }
         .bento-banner-icons { display: flex; gap: 8px; flex: none; }
         .bento-banner-icons img { width: 44px; height: 44px; border-radius: 11px; }
-        .bento-banner-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; line-height: 1.45; color: #9aa0aa; }
-        .bento-banner-text strong { font-size: 15px; font-weight: 650; color: #fff; letter-spacing: -0.01em; }
         .bento-banner-cta { margin-left: auto; flex: none; font-size: 12.5px; color: #9aa0aa; white-space: nowrap; }
-        @media (max-width: ${PHONE_MAX}px) { .bento-banner { flex-wrap: wrap; } .bento-banner-cta { margin-left: 0; } }
-
-        /* Single-frame carousel */
-        .bento-car { position: relative; max-width: 1240px; margin: 0 auto; border-radius: 18px; overflow: hidden; border: 1px solid var(--border); background: #000; }
-        .bento-car-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; outline: none; }
-        .bento-car-track::-webkit-scrollbar { display: none; }
-        .bento-car-track img { flex: none; width: 100%; aspect-ratio: 1230 / 710; object-fit: cover; scroll-snap-align: start; display: block; }
-        .bento-car-btn { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; padding: 0; color: var(--fg); background: var(--bar); border: 1px solid var(--border); backdrop-filter: blur(10px); }
-        .bento-car-btn.prev { left: 12px; } .bento-car-btn.next { right: 12px; }
-        .bento-car-btn:hover { background: var(--panel); }
-        .bento-car-dots { position: absolute; bottom: 10px; left: 0; right: 0; display: flex; justify-content: center; gap: 6px; pointer-events: none; }
-        .bento-car-dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.35); }
-        .bento-car-dots i.on { background: #fff; }
-        @media (prefers-reduced-motion: reduce) { .bento-car-track { scroll-behavior: auto; } }
-
+        
         /* Collapsible projects */
         .bento-project + .bento-project { margin-top: ${PROJECT_GAP}px; }
         .bento-head {
@@ -380,6 +318,7 @@ export default function Bento({ tab }: { tab: BentoTab }) {
       `}</style>
 
       <div className="bento-wrap">
+        {tab.note && <p className="bento-note">{tab.note}</p>}
         {projects.map((p, i) => (
           <Project key={i} project={p} tabId={tab.id} index={i} showHeader={!!p.title} />
         ))}

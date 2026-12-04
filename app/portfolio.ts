@@ -73,9 +73,8 @@ export type MapItem = {
 export type BentoProject = {
   title?: string; // heading on the divider line (leave out for a plain grid)
   collapsed?: boolean; // start folded
-  // Optional banner card between the title line and the pictures
-  banner?: { icons?: string[]; title?: string; body: string; url: string; cta?: string };
-  carousel?: boolean; // show the pictures one at a time in a single frame with side chevrons
+  // Optional banner card between the title line and the pictures. Names are read aloud by screen readers only.
+  banner?: { icons?: { src: string; alt: string }[]; label: string; url: string; cta?: string };
   items: BentoItem[];
 };
 
@@ -83,6 +82,7 @@ export type BentoTab = {
   id: string; // unique, no spaces
   title: string; // shown on the tab
   kind?: "bento";
+  note?: string; // line of small print shown at the very top of the tab
   projects?: BentoProject[]; // up to two works best
   items?: BentoItem[]; // older single-grid form: still supported
 };
@@ -197,6 +197,7 @@ export const PORTFOLIO: PortfolioTab[] = [
   {
     id: "product",
     title: "Product",
+    note: "In the age of AI where execution has been democratized and meaningful ideas are scarce, I aim to design intentional products that solves real problems.",
     projects: [
       {
         title: "NYC Neighborhood Works",
@@ -217,17 +218,19 @@ export const PORTFOLIO: PortfolioTab[] = [
       {
         title: "Minimal Apps",
         banner: {
-          icons: ["/minimal-apps/assets/sd-icon.webp", "/minimal-apps/assets/tk-icon.webp", "/minimal-apps/assets/va-icon.webp"],
-          title: "Spot Drop · Tasker · Vision Aid",
-          body: "In the age of AI where execution has been democratized, I wanted to create apps that are intentional from the groundup that solves real issue with minimal, intentional interactions.",
+          icons: [
+            { src: "/minimal-apps/assets/sd-icon.webp", alt: "Spot Drop" },
+            { src: "/minimal-apps/assets/tk-icon.webp", alt: "Tasker" },
+            { src: "/minimal-apps/assets/va-icon.webp", alt: "Vision Aid" },
+          ],
+          label: "Spot Drop, Tasker, Vision Aid: enter live website",
           url: "/minimal-apps/",
-          cta: "Explore the prototypes ↗",
+          cta: "Enter Live Website ↗",
         },
-        carousel: true,
         items: [
-          { w: 2, h: 2, label: "Spot Drop", src: "/images/prod2/2x2_1.png" },
-          { w: 2, h: 2, label: "Tasker", src: "/images/prod2/2x2_2.png" },
-          { w: 2, h: 2, label: "Vision Aid", src: "/images/prod2/2x2_3.png" },
+          { w: 2, h: 2, label: "image", src: "/images/prod2/2x2_1.png" },
+          { w: 2, h: 2, label: "image", src: "/images/prod2/2x2_2.png" },
+          { w: 2, h: 2, label: "image", src: "/images/prod2/2x2_3.png" },
         ],
       }
     ],
