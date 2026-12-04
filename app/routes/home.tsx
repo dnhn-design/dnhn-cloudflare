@@ -26,9 +26,7 @@ const RESUME_URL = "/pdfs/my_resume_2026.pdf";
 const RESUME_LABEL = "Résumé";
 // More text links like Resume ("Behance ↗", "Contact ↗"...). Add or remove lines freely. Use [] for none.
 // For an email, use url: "mailto:you@example.com".
-const TEXT_LINKS: { label: string; url: string }[] = [
-  { label: "Transit-pedia", url: "https://dnhn-design.github.io/portfolio/" }
-];
+const TEXT_LINKS: { label: string; url: string }[] = [];
 
 // Small icon links next to the Resume link. Add, remove or reorder lines freely.
 // icon: "instagram" or "link". url: where it goes. Use [] to hide them all.
