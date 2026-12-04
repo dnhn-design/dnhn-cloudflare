@@ -551,9 +551,9 @@ export default function Maps({ tab, topInset }: { tab: MapsTab; topInset: number
         .tp-banner { max-width: 1240px; margin: 0 auto 18px; display: flex; align-items: center; gap: 16px; padding: 14px 18px; background: #0a0c10; color: #fff; border: 1px solid var(--border); border-radius: ${TILE_RADIUS}px; text-decoration: none; transition: border-color .15s, transform .15s; }
         .tp-banner:hover { border-color: #d50202; transform: translateY(-1px); }
         .tp-banner img.tp-logo { width: 40px; height: 40px; flex: none; }
-        .tp-banner img.tp-word { height: 26px; width: auto; flex: none; }
+        .tp-banner .tp-word { font-family: "Inter", system-ui, sans-serif; font-weight: 700; font-size: 26px; letter-spacing: -0.03em; line-height: 1; flex: none; }
         .tp-banner .tp-sub { margin-left: auto; font-size: 12.5px; color: #9aa0aa; white-space: nowrap; }
-        @media (max-width: 600px) { .tp-banner .tp-sub { display: none; } .tp-banner img.tp-word { height: 22px; } }
+        @media (max-width: 600px) { .tp-banner .tp-sub { display: none; } .tp-banner .tp-word { font-size: 22px; } }
         .maps-row { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: ${GRID_GAP}px; }
         @media (max-width: 800px) { .maps-row { grid-template-columns: minmax(0, 1fr); } }
 
@@ -586,7 +586,7 @@ export default function Maps({ tab, topInset }: { tab: MapsTab; topInset: number
 
       <a className="tp-banner" href="/transit-pedia/" target="_blank" rel="noopener" aria-label="Open Transit-pedia">
         <img className="tp-logo" src="/transit-pedia/img/logo.png" alt="" width={40} height={40} />
-        <img className="tp-word" src="/images/transit-pedia/wordmark.webp" alt="Transit-pedia" width={156} height={26} />
+        <span className="tp-word">Transit-pedia</span>
         <span className="tp-sub">Explore the guide ↗</span>
       </a>
 
