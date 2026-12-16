@@ -60,6 +60,7 @@ const SIGNATURE_DURATION = 1500; // ms the signing animation takes
 const SIGNATURE_WIDTH_VW = 13; // signature width as a % of the window width...
 const SIGNATURE_MIN_W = 104; // ...but never smaller than this (px)...
 const SIGNATURE_MAX_W = 200; // ...or bigger than this (px)
+const PHONE_MAX = 700; // screens this wide (px) or narrower get the phone layout: the link / theme buttons sit in a row at the bottom
 const SIGNATURE_MARGIN = 36; // gap from the right and bottom edges (px). Matches the greeting's 36px side padding
 const SIGNATURE_GONE_BELOW = 0.5; // erasing it until less than this fraction of it is left counts as "deleted" (shows the joke popup)
 const SIGNATURE_JOKE = "Hey... that was my signature!";
@@ -2075,7 +2076,7 @@ export default function Home() {
         }
         onClick={() => selectTab(c.id)}
       >
-        {c.name}
+        <span className="tab-label">{c.name}</span>
         {!permanent && (
           <span
             className="tab-x clickable"
@@ -2173,16 +2174,21 @@ export default function Home() {
         .tl-icon { order: 0; }
         .tl-main { order: 1; }
 
-        /* Phones: tabs wrap onto as many lines as they need instead of scrolling sideways */
-        @media (max-width: 700px) {
+        /* Phones: tabs wrap onto as many lines as they need instead of scrolling sideways, and each tab is a
+           closed rounded rectangle. The resume / theme / social buttons move to a row at the bottom. */
+        @media (max-width: ${PHONE_MAX}px) {
           .tabbar { height: auto; min-height: ${TAB_BAR_H}px; align-items: flex-start; padding: 6px 10px; }
-          .tab-scroll { flex-wrap: wrap; height: auto; overflow: visible; align-items: center; gap: 4px; }
-          .tab-item { height: 28px; border-radius: 8px; border-bottom: 1px solid transparent; }
-          .tab-sep { display: none; }
-          
-          .tab-tools { flex-wrap: wrap; max-width: 42%; align-self: flex-start; margin-left: 8px; }
-          .tl-main { order: 0; }
-          .tl-icon { order: 1; }
+          .tabbar .tab-scroll { flex-wrap: wrap; height: auto; overflow: visible; align-items: center; gap: 4px; }
+          .tabbar .tab-item { height: 28px; border-radius: 8px; border-bottom: 1px solid transparent; padding-top: 2px; }
+          .tabbar .tab-label { transform: translateY(0.5px); } /* with the 2px above: puts the label optically in the middle (Inter sits high in its line) */
+          .tabbar .tab-item.active { border-color: var(--border); }
+          .tabbar .tab-sep { display: none; }
+          .tabbar .tab-tools { position: fixed; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 6; margin: 0; gap: 6px; flex-wrap: nowrap; max-width: calc(100vw - 32px); }
+          .tl-resume { order: 0; } .tl-theme { order: 1; } .tl-main { order: 2; } .tl-icon { order: 3; }
+          .pf-scroll { padding-bottom: 96px !important; } /* room under the content for the bottom buttons */
+          .shot-wrap { bottom: calc(56px + env(safe-area-inset-bottom, 0px)) !important; }
+          .shot-wrap .icon-btn { height: 34px; width: 34px; }
+          .shot-wrap .icon-btn + .icon-btn { width: 24px !important; }
         }
         .tab-item {
           display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 14px;
@@ -2400,6 +2406,7 @@ export default function Home() {
       {/* Portfolio view */}
       {portfolioTab && (
         <div
+          className="pf-scroll"
           style={{
             position: "absolute",
             left: 0,
@@ -2427,6 +2434,7 @@ export default function Home() {
         <>
           {shotMenu && <div style={{ position: "fixed", inset: 0, zIndex: 3 }} onPointerDown={() => setShotMenu(false)} />}
           <div
+            className="shot-wrap"
             onContextMenu={(e) => e.stopPropagation()}
             style={{ position: "fixed", left: 16, bottom: "calc(16px + env(safe-area-inset-bottom, 0px))", zIndex: 4, display: "flex", alignItems: "center", gap: 2 }}
           >
@@ -2525,7 +2533,7 @@ export default function Home() {
               className={"tab-item clickable" + (activeTab === "p:" + p.id ? " active" : "")}
               onClick={() => selectTab("p:" + p.id)}
             >
-              {p.title}
+              <span className="tab-label">{p.title}</span>
             </div>
           ))}
 
@@ -2599,7 +2607,7 @@ export default function Home() {
 
         {RESUME_URL && (
           <a
-            className="icon-btn theme-btn clickable"
+            className="icon-btn theme-btn tl-resume clickable"
             href={RESUME_URL}
             target="_blank"
             rel="noopener noreferrer"
@@ -2610,7 +2618,7 @@ export default function Home() {
         )}
 
         <button
-          className="icon-btn theme-btn clickable"
+          className="icon-btn theme-btn tl-theme clickable"
           onClick={toggleTheme}
           title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
           aria-label="Toggle light and dark mode"
