@@ -264,6 +264,22 @@ export const PORTFOLIO: PortfolioTab[] = [
         ],
       },
       {
+        title: "Game designs",
+        items: [
+          { label: "Game", src: "/images/game/game_1x1_1.webp" },
+          { w: 2, h: 2, label: "Game", src: "/images/game/game_2x2.webp" },
+          { label: "Game", src: "/images/game/game_1x1_2.webp" },
+          { label: "Game", src: "/images/game/game_1x1_3.webp" },
+          {
+            type: "text",
+            w: 2,
+            title: "About this project",
+            body: "Ride Rails is a family of games played on one shared rail map. Each game is a different way into the same board, so a player can start with the one that suits them and move on to others. The board, station types and core movement stay the same. Each game changes the goal, the pace and the way players interact.",
+          },
+          { label: "Game", src: "/images/game/game_1x1_4.webp" },
+        ],
+      },
+      {
         title: "NYC Subway Paper Models",
         items: [
           { w: 2, h: 2, label: "image", src: "/images/MISC/2x2_train.png",},
