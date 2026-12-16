@@ -60,6 +60,8 @@ const SIGNATURE_DURATION = 1500; // ms the signing animation takes
 const SIGNATURE_WIDTH_VW = 13; // signature width as a % of the window width...
 const SIGNATURE_MIN_W = 104; // ...but never smaller than this (px)...
 const SIGNATURE_MAX_W = 200; // ...or bigger than this (px)
+const PHONE_MAX = 700; // screens this wide (px) or narrower get the phone layout: tabs in one pill, buttons in a row at the bottom
+const PHONE_BOTTOM_BAR = 68; // px kept free at the bottom of a phone screen for that row of buttons
 const SIGNATURE_MARGIN = 36; // gap from the right and bottom edges (px). Matches the greeting's 36px side padding
 const SIGNATURE_GONE_BELOW = 0.5; // erasing it until less than this fraction of it is left counts as "deleted" (shows the joke popup)
 const SIGNATURE_JOKE = "Hey... that was my signature!";
@@ -1291,7 +1293,7 @@ export default function Home() {
       const W = Math.min(SIGNATURE_MAX_W, Math.max(SIGNATURE_MIN_W, (vw * SIGNATURE_WIDTH_VW) / 100));
       const k = W / SIGNATURE.w;
       const left = vw - SIGNATURE_MARGIN - W;
-      const top = vh - SIGNATURE_MARGIN - SIGNATURE.h * k;
+      const top = vh - SIGNATURE_MARGIN - (vw <= PHONE_MAX ? PHONE_BOTTOM_BAR : 0) - SIGNATURE.h * k; // phones: sit above the bottom buttons
       const routeBrush: Brush = { color: "ink", style: "solid", size: SIGNATURE.maxWidth * k }; // the thickest part of the route; each point says how much of it to use
       const strokes: StrokeOp[] = SIGNATURE.strokes.map((flat) => {
         const pts: Pt[] = [];
@@ -2154,7 +2156,7 @@ export default function Home() {
         .sig-toast button.sig-x { background: transparent; color: var(--muted); padding: 6px 9px; }
         .sig-toast button.sig-x:hover { color: var(--fg); }
         @media (max-width: 600px) {
-          .sig-toast { bottom: calc(112px + env(safe-area-inset-bottom, 0px)); font-size: 13px; } /* sits above the signature */
+          .sig-toast { bottom: calc(${112 + PHONE_BOTTOM_BAR}px + env(safe-area-inset-bottom, 0px)); font-size: 13px; } /* sits above the signature */
         }
         .pie-dark { fill: var(--pie-bg); stroke: var(--border); stroke-width: 1; transition: fill 0.12s; }
         .pie-dark:hover { fill: var(--pie-hover); }
@@ -2173,16 +2175,28 @@ export default function Home() {
         .tl-icon { order: 0; }
         .tl-main { order: 1; }
 
-        /* Phones: tabs wrap onto as many lines as they need instead of scrolling sideways */
-        @media (max-width: 700px) {
-          .tabbar { height: auto; min-height: ${TAB_BAR_H}px; align-items: flex-start; padding: 6px 10px; }
-          .tab-scroll { flex-wrap: wrap; height: auto; overflow: visible; align-items: center; gap: 4px; }
-          .tab-item { height: 28px; border-radius: 8px; border-bottom: 1px solid transparent; }
-          .tab-sep { display: none; }
-          
-          .tab-tools { flex-wrap: wrap; max-width: 42%; align-self: flex-start; margin-left: 8px; }
-          .tl-main { order: 0; }
-          .tl-icon { order: 1; }
+        /* Phones: all tabs sit in one pill (it scrolls sideways if it ever gets too narrow), and the
+           resume / theme / social buttons move to a row at the bottom of the screen */
+        @media (max-width: ${PHONE_MAX}px) {
+          .tabbar { height: auto; min-height: ${TAB_BAR_H}px; align-items: center; justify-content: center; padding: 6px 8px; }
+          .tabbar .tab-scroll { flex: 0 1 auto; height: auto; padding: 3px; gap: 2px; align-items: center; background: var(--panel); border: 1px solid var(--border); border-radius: 999px; overflow-x: auto; max-width: 100%; }
+          .tabbar .tab-item { height: 28px; padding: 0 7px; border-radius: 999px; border: 1px solid transparent; font-size: 12.5px; gap: 4px; }
+          .tabbar .tab-item.active { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+          .tabbar .tab-item:hover { background: transparent; }
+          .tabbar .tab-item.active:hover { background: var(--fg); }
+          .tabbar .tab-item.closable { padding-right: 6px; }
+          .tabbar .tab-sep { display: none; }
+          .tabbar .tab-scroll .icon-btn { border-radius: 999px; background: transparent; }
+          .tabbar .tab-tools {
+            position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 6;
+            margin: 0; gap: 8px; padding: 8px 10px; max-width: calc(100vw - 24px);
+            background: var(--bar); border: 1px solid var(--border); border-radius: 999px; backdrop-filter: blur(10px); box-shadow: 0 6px 20px rgba(0,0,0,0.18);
+          }
+          .tabbar .tab-tools .icon-btn { width: 36px; height: 36px; border-radius: 999px; }
+          .tabbar .tab-tools .icon-btn[style*="width: auto"] { width: auto !important; padding: 0 14px !important; font-size: 13px !important; }
+          .tl-resume { order: 0; } .tl-theme { order: 1; } .tl-main { order: 2; } .tl-icon { order: 3; }
+          .pf-scroll { padding-bottom: ${PHONE_BOTTOM_BAR + 56}px !important; } /* room under the content for the bottom buttons */
+          .shot-wrap { bottom: calc(${PHONE_BOTTOM_BAR + 4}px + env(safe-area-inset-bottom, 0px)) !important; }
         }
         .tab-item {
           display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 14px;
@@ -2400,6 +2414,7 @@ export default function Home() {
       {/* Portfolio view */}
       {portfolioTab && (
         <div
+          className="pf-scroll"
           style={{
             position: "absolute",
             left: 0,
@@ -2427,6 +2442,7 @@ export default function Home() {
         <>
           {shotMenu && <div style={{ position: "fixed", inset: 0, zIndex: 3 }} onPointerDown={() => setShotMenu(false)} />}
           <div
+            className="shot-wrap"
             onContextMenu={(e) => e.stopPropagation()}
             style={{ position: "fixed", left: 16, bottom: "calc(16px + env(safe-area-inset-bottom, 0px))", zIndex: 4, display: "flex", alignItems: "center", gap: 2 }}
           >
@@ -2599,7 +2615,7 @@ export default function Home() {
 
         {RESUME_URL && (
           <a
-            className="icon-btn theme-btn clickable"
+            className="icon-btn theme-btn tl-resume clickable"
             href={RESUME_URL}
             target="_blank"
             rel="noopener noreferrer"
@@ -2610,7 +2626,7 @@ export default function Home() {
         )}
 
         <button
-          className="icon-btn theme-btn clickable"
+          className="icon-btn theme-btn tl-theme clickable"
           onClick={toggleTheme}
           title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
           aria-label="Toggle light and dark mode"
