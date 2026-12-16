@@ -2179,7 +2179,7 @@ export default function Home() {
         @media (max-width: ${PHONE_MAX}px) {
           .tabbar { height: auto; min-height: ${TAB_BAR_H}px; align-items: flex-start; padding: 6px 10px; }
           .tabbar .tab-scroll { flex-wrap: wrap; height: auto; overflow: visible; align-items: center; gap: 4px; }
-          .tabbar .tab-item { height: 28px; border-radius: 8px; border-bottom: 1px solid transparent; }
+          .tabbar .tab-item { height: 28px; border-radius: 8px; border-bottom: 1px solid transparent; padding-top: 3px; } /* nudges the label down so it looks centred (Inter sits high in its line) */
           .tabbar .tab-item.active { border-color: var(--border); }
           .tabbar .tab-sep { display: none; }
           .tabbar .tab-tools { position: fixed; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 6; margin: 0; gap: 6px; flex-wrap: nowrap; max-width: calc(100vw - 32px); }
