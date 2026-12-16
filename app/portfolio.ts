@@ -107,6 +107,15 @@ export const PORTFOLIO: PortfolioTab[] = [
     title: "Type",
     projects: [
       {
+        title: "Monocode Typeface",
+        items: [
+          // Order matters for the desktop layout: the tall code image goes beside the two stacked specimens
+          { w: 2, h: 2, label: "Specimen", src: "/images/type3/mono1_1x1.png" },
+          { w: 2, h: 4, label: "Code", src: "/images/type3/mono3_1x2.webp" },
+          { w: 2, h: 2, label: "Specimen", src: "/images/type3/mono2_1x1.png" },
+        ],
+      },
+      {
         title: "Unit of Type",
         items: [
           { w: 2, h: 2, label: "Hero project", src: "/images/type1/type2x2.png"},
@@ -123,14 +132,6 @@ export const PORTFOLIO: PortfolioTab[] = [
           { label: "Detail", src:"images/type1/type3_1x1.png"},
           { label: "Detail", src:"/images/type1/type2_1x1.png" },
           { label: "Detail", src:"/images/type1/type5_1x1.png" }
-        ],
-      },
-      {
-        title: "Monocode Typeface",
-        items: [
-          { label: "Specimen", src: "/images/type3/mono1_1x1.png" },
-          { label: "Specimen", src: "/images/type3/mono2_1x1.png" },
-          { w: 1, h: 2, label: "Code", src: "/images/type3/mono3_1x2.webp" },
         ],
       },
       {
