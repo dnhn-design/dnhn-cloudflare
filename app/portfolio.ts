@@ -126,6 +126,14 @@ export const PORTFOLIO: PortfolioTab[] = [
         ],
       },
       {
+        title: "Monocode Typeface",
+        items: [
+          { label: "Specimen", src: "/images/type3/mono1_1x1.png" },
+          { label: "Specimen", src: "/images/type3/mono2_1x1.png" },
+          { w: 1, h: 2, label: "Code", src: "/images/type3/mono3_1x2.webp" },
+        ],
+      },
+      {
         title: "Type Explorations",
         items: [
           {
