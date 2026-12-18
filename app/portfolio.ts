@@ -125,13 +125,14 @@ export const PORTFOLIO: PortfolioTab[] = [
             title: "About this typeface",
             body: "Unit is a modular display typeface inspired by the careful engineering of woodworking where complex shapes are created by piecing together simple building blocks.",
           },
-          { label: "Packaging", src: "/images/type1/type1_1x1.png" },
           { w: 1, h: 2, label: "Poster", src:"/images/type1/type1x2.png" },
           { w: 2, label: "Wide banner", src:"/images/type1/type2x1.png" },
           { label: "Detail", src:"/images/type1/type4_1x1.png" },
           { label: "Detail", src:"images/type1/type3_1x1.png"},
-          { label: "Detail", src:"/images/type1/type2_1x1.png" },
-          { label: "Detail", src:"/images/type1/type5_1x1.png" }
+          // The three 3D pieces: bigger, at the end
+          { w: 2, h: 2, label: "3D model render", src: "/images/type1/type1_1x1.png" },
+          { w: 2, h: 2, label: "3D printed", src: "/images/type1/type2_1x1.png" },
+          { w: 2, h: 2, label: "3D printed", src: "/images/type1/type5_1x1.png" },
         ],
       },
       {

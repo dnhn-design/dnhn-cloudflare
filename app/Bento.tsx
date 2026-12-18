@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { BentoItem, BentoProject, BentoTab } from "./portfolio";
 
 // ---- Knobs --------------------------------------------------------------
+const CONTENT_MAX = 1480; // px: widest the content column gets on large screens (it used to stop at 1240). Tiles scale with it
 const PROJECT_GAP = 72; // px of space between one project and the next
 const HEADER_GAP = 20; // px between a project's title line and its grid
 const COLLAPSE_MS = 280; // how long opening / closing takes
@@ -223,19 +224,19 @@ export default function Bento({ tab }: { tab: BentoTab }) {
   return (
     <>
       <style>{`
-        .bento-wrap { max-width: 1240px; margin: 0 auto; container-type: inline-size; }
+        .bento-wrap { max-width: ${CONTENT_MAX}px; margin: 0 auto; container-type: inline-size; }
         .bento {
           display: grid;
           grid-template-columns: repeat(4, 1fr);
           grid-auto-rows: 170px; /* fallback for very old browsers */
           /* Row height scales with the column width, so every tile keeps the same shape as the window
-             gets narrower (no squashing). At the full 1240px width a row is 170px, as before. */
+             gets narrower (no squashing). At 1240px wide a row is 170px. */
           --gap: 14px;
           --col: calc((100cqw - 3 * var(--gap)) / 4);
           grid-auto-rows: calc(var(--col) * 0.5676);
           grid-auto-flow: dense;
           gap: var(--gap);
-          max-width: 1240px;
+          max-width: ${CONTENT_MAX}px;
           margin: 0 auto;
         }
         /* Tablets and phones (${TABLET_MAX}px and narrower): nothing is ever cropped. A tile is half the width
@@ -338,7 +339,7 @@ export default function Bento({ tab }: { tab: BentoTab }) {
         }
 
         /* Banner card */
-        .bento-note { max-width: 1240px; margin: 0 auto 18px; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+        .bento-note { max-width: ${CONTENT_MAX}px; margin: 0 auto 18px; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
         .bento-banner { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin: 0 0 14px; padding: 34px 28px; background: #0a0c10; color: #fff; border: 1px solid var(--border); border-radius: 18px; }
         .bento-banner-icons { display: flex; gap: 12px; flex: none; }
         .bento-banner-icons img { width: 64px; height: 64px; border-radius: 16px; }

@@ -17,6 +17,7 @@ const DEFAULT_MAX_ZOOM = 12; // how far visitors can zoom in (a map can override
 const BUTTON_ZOOM_STEP = 1.6; // zoom factor of the + and - buttons
 const DOUBLE_CLICK_ZOOM = 3; // double-click / double-tap zooms to this level (again = back to fit)
 const GRID_GAP = 6; // px between maps. Smaller = more seamless
+const CONTENT_MAX = 1480; // px: widest the maps column gets on large screens (it used to stop at 1240)
 const TILE_RADIUS = 4; // px corner rounding of each map
 const EXPAND_DIM = "rgba(0, 0, 0, 0.72)"; // backdrop behind a map opened large (any space the map does not fill)
 const DEFAULT_ROWS = [2, 1, 2, 2];
@@ -547,9 +548,9 @@ export default function Maps({ tab, topInset }: { tab: MapsTab; topInset: number
   return (
     <>
       <style>{`
-        .maps { max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: ${GRID_GAP}px; }
-        .maps-note { max-width: 1240px; margin: 0 auto 18px; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
-        .tp-banner { max-width: 1240px; margin: 0 auto 18px; display: flex; align-items: center; gap: 16px; padding: 14px 18px; background: #0a0c10; color: #fff; border: 1px solid var(--border); border-radius: ${TILE_RADIUS}px; text-decoration: none; transition: border-color .15s, transform .15s; }
+        .maps { max-width: ${CONTENT_MAX}px; margin: 0 auto; display: flex; flex-direction: column; gap: ${GRID_GAP}px; }
+        .maps-note { max-width: ${CONTENT_MAX}px; margin: 0 auto 18px; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+        .tp-banner { max-width: ${CONTENT_MAX}px; margin: 0 auto 18px; display: flex; align-items: center; gap: 16px; padding: 14px 18px; background: #0a0c10; color: #fff; border: 1px solid var(--border); border-radius: ${TILE_RADIUS}px; text-decoration: none; transition: border-color .15s, transform .15s; }
         .tp-banner:hover { border-color: #d50202; transform: translateY(-1px); }
         .tp-banner img.tp-logo { width: 40px; height: 40px; flex: none; }
         .tp-banner .tp-word { font-family: "Inter", system-ui, sans-serif; font-weight: 700; font-size: 26px; letter-spacing: -0.03em; line-height: 1; flex: none; }
