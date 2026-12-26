@@ -795,6 +795,13 @@ function spirographPts(cx: number, cy: number, radius: number): Pt[] {
   return out;
 }
 
+// Shift while dragging a handle: lock its angle to the nearest 45 degrees (so horizontal / vertical / diagonal)
+function lockAngle(hx: number, hy: number) {
+  const len = Math.hypot(hx, hy);
+  const a = Math.round(Math.atan2(hy, hx) / (Math.PI / 4)) * (Math.PI / 4);
+  return { hx: Math.cos(a) * len, hy: Math.sin(a) * len };
+}
+
 const UNDO_PATH = ["M9 14 4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 0 11H11"];
 const REDO_PATH = ["m15 14 5-5-5-5", "M20 9H9.5a5.5 5.5 0 0 0 0 11H13"];
 const SVG_ICON = { width: 17, height: 17, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round" } as const;
@@ -1777,6 +1784,46 @@ export default function Home() {
       redraw();
     }
 
+    let lastNodeTap: { id: number; idx: number; t: number } | null = null;
+
+    // Double click on a node: equal-length handles pointing opposite ways. A corner point (no handles) gets handles along its neighbours.
+    function symmetrizeAnchor(idx: number) {
+      const nd = node;
+      if (!nd) return;
+      const A = nd.path.anchors.map((a) => ({ ...a }));
+      const a = A[idx];
+      const n = A.length;
+      const closed = nd.path.closed;
+      const lo = Math.hypot(a.ox, a.oy);
+      const li = Math.hypot(a.ix, a.iy);
+      let ux: number, uy: number, len: number;
+      if (lo || li) {
+        ux = lo ? a.ox / lo : -a.ix / li;
+        uy = lo ? a.oy / lo : -a.iy / li;
+        len = lo && li ? (lo + li) / 2 : lo || li;
+      } else {
+        const prev = idx > 0 ? A[idx - 1] : closed ? A[n - 1] : a;
+        const next = idx < n - 1 ? A[idx + 1] : closed ? A[0] : a;
+        const dx = next.x - prev.x;
+        const dy = next.y - prev.y;
+        const l = Math.hypot(dx, dy);
+        if (l < 1) return;
+        ux = dx / l;
+        uy = dy / l;
+        len = Math.min(Math.hypot(next.x - a.x, next.y - a.y) || l, Math.hypot(a.x - prev.x, a.y - prev.y) || l) / 3;
+      }
+      a.ox = ux * len;
+      a.oy = uy * len;
+      a.ix = -ux * len;
+      a.iy = -uy * len;
+      a.s = true;
+      const path: PenPath = { anchors: A, closed };
+      commit({ kind: "reshape", id: nd.id, path });
+      node = { ...nd, path, idx };
+      pushNodeUI();
+      redraw();
+    }
+
     // Which anchor / handle of the chosen path is under the pointer?
     function nodeHit(p: Pt, tol: number): { kind: "anchor" | "in" | "out"; idx: number } | null {
       if (!node) return null;
@@ -1992,6 +2039,14 @@ export default function Home() {
         if (hit && node) {
           nodeDrag = { kind: hit.kind, idx: hit.idx, moved: false };
           if (hit.kind === "anchor") {
+            const now = performance.now();
+            if (lastNodeTap && lastNodeTap.id === node.id && lastNodeTap.idx === hit.idx && now - lastNodeTap.t < 350) {
+              lastNodeTap = null;
+              nodeDrag = null;
+              symmetrizeAnchor(hit.idx); // double click a node: make its handles symmetrical
+              return;
+            }
+            lastNodeTap = { id: node.id, idx: hit.idx, t: now };
             node = { ...node, idx: hit.idx };
             pushNodeUI();
           }
@@ -2064,8 +2119,9 @@ export default function Home() {
           a.y = base.y;
         } else {
           const out = nodeDrag.kind === "out";
-          const hx = base.x - a.x;
-          const hy = base.y - a.y;
+          let hx = base.x - a.x;
+          let hy = base.y - a.y;
+          if (e.shiftKey) ({ hx, hy } = lockAngle(hx, hy));
           if (out) {
             a.ox = hx;
             a.oy = hy;
@@ -2104,14 +2160,18 @@ export default function Home() {
           if (di !== null) {
             // pulling out the handles of the anchor just placed: the two handles stay opposite each other
             const a = penDraft.anchors[di];
-            const hx = p.x - a.x;
-            const hy = p.y - a.y;
+            let hx = p.x - a.x;
+            let hy = p.y - a.y;
+            if (e.shiftKey) ({ hx, hy } = lockAngle(hx, hy)); // Shift: lock the handle to 45 degree steps
             if (Math.hypot(hx, hy) >= 4) {
               a.ox = hx;
               a.oy = hy;
-              a.ix = -hx;
-              a.iy = -hy;
-              a.s = true;
+              if (e.altKey) a.s = false; // Alt / Option: only the outgoing handle moves (asymmetric)
+              else {
+                a.ix = -hx;
+                a.iy = -hy;
+                a.s = true;
+              }
             }
           }
           pushPenUI();
