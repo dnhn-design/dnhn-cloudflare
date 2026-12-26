@@ -796,7 +796,7 @@ export default function Home() {
   // On-screen helpers for the pen tool: the path being drawn, and the anchors of the path being edited with direct select
   const [penUI, setPenUI] = useState<{ anchors: Anchor[]; cursor: Pt | null } | null>(null);
   const [nodeUI, setNodeUI] = useState<{ id: number; path: PenPath; ox: number; oy: number; idx: number } | null>(null);
-  const [tbPop, setTbPop] = useState<{ kind: "brush" | "color"; x: number; b: number } | null>(null); // toolbar drop-ups (x = centre, b = distance from the bottom of the window)
+  const [tbPop, setTbPop] = useState<{ kind: "brush" | "color" | "shot"; x: number; b: number } | null>(null); // toolbar drop-ups (x = centre, b = distance from the bottom of the window)
   const [barOpen, setBarOpen] = useState(true); // the bottom toolbar can be hidden
   const lastStyleRef = useRef<StyleId>("solid"); // brush style to come back to after the eraser
   const pickRef = useRef<(t: "brush" | "pen" | "eraser" | "select") => void>(() => {});
@@ -2713,9 +2713,6 @@ export default function Home() {
           .tabbar .tab-tools { position: fixed; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 6; margin: 0; gap: 6px; flex-wrap: nowrap; max-width: calc(100vw - 32px); }
           .tl-resume { order: 0; } .tl-theme { order: 1; } .tl-main { order: 2; } .tl-icon { order: 3; }
           .pf-scroll { padding-bottom: 96px !important; } /* room under the content for the bottom buttons */
-          .shot-wrap { bottom: calc(56px + env(safe-area-inset-bottom, 0px)) !important; }
-          .shot-wrap .icon-btn { height: 34px; width: 34px; }
-          .shot-wrap .icon-btn + .icon-btn { width: 24px !important; }
         }
         .tab-item {
           display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 14px;
@@ -2739,7 +2736,7 @@ export default function Home() {
         .icon-btn:hover { background: var(--border); }
 
         /* Bottom toolbar (canvas tabs): sits to the right of the capture button */
-        .tb-wrap { position: fixed; left: 74px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 4; display: flex; align-items: center; gap: 6px; }
+        .tb-wrap { position: fixed; left: 16px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 4; display: flex; align-items: center; gap: 6px; }
         .tb { display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 3px; box-sizing: border-box; border-radius: 10px;
           background: var(--bar); border: 1px solid var(--border); backdrop-filter: blur(10px); user-select: none; min-width: 0; }
         .tb-btn { width: 28px; height: 28px; border: 0; border-radius: 7px; padding: 0; flex: none; display: inline-flex; align-items: center; justify-content: center;
@@ -2991,67 +2988,6 @@ export default function Home() {
       )}
 
 
-            {/* Save / copy picture button (bottom-left, canvas tabs only) */}
-            {onCanvas && (
-        <>
-          {shotMenu && <div style={{ position: "fixed", inset: 0, zIndex: 3 }} onPointerDown={() => setShotMenu(false)} />}
-          <div
-            className="shot-wrap"
-            data-chrome=""
-            onContextMenu={(e) => e.stopPropagation()}
-            style={{ position: "fixed", left: 16, bottom: "calc(16px + env(safe-area-inset-bottom, 0px))", zIndex: 4, display: "flex", alignItems: "center", gap: 2 }}
-          >
-            <button
-              className="icon-btn clickable"
-              onClick={takeShot}
-              title={shotMode === "download" ? "Save the drawing as a picture" : "Copy the drawing as a picture"}
-              aria-label="Capture the drawing"
-              style={{ borderRadius: "8px 3px 3px 8px", border: "1px solid var(--border)" }}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
-                <circle cx="12" cy="13.5" r="3.5" />
-              </svg>
-            </button>
-            <button
-              className="icon-btn clickable"
-              onClick={() => setShotMenu((o) => !o)}
-              aria-label="Capture options"
-              aria-expanded={shotMenu}
-              style={{ width: 20, borderRadius: "3px 8px 8px 3px", border: "1px solid var(--border)" }}
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ transform: shotMenu ? "none" : "rotate(180deg)" }}>
-                <path d="M6 15l6-6 6 6" />
-              </svg>
-            </button>
-            {shotMenu && (
-              <div
-                style={{
-                  position: "absolute", left: 0, bottom: "calc(100% + 8px)", minWidth: 190, padding: 4, borderRadius: 10,
-                  background: "var(--bar)", border: "1px solid var(--border)", backdropFilter: "blur(10px)", boxShadow: "0 10px 30px rgba(0,0,0,0.3)",
-                }}
-              >
-                {(["download", "clipboard"] as const).map((m) => (
-                  <button
-                    key={m}
-                    className="clickable"
-                    onClick={() => { setShotMode(m); setShotMenu(false); }}
-                    style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "8px 10px", border: 0, borderRadius: 7, background: shotMode === m ? "var(--panel)" : "transparent", color: "var(--fg)", font: "inherit", fontSize: 13, textAlign: "left" }}
-                  >
-                    <span style={{ width: 14 }}>{shotMode === m ? "✓" : ""}</span>
-                    {m === "download" ? "Download PNG" : "Copy to clipboard"}
-                  </button>
-                ))}
-              </div>
-            )}
-            {shotNote && (
-              <div style={{ position: "absolute", left: 0, bottom: "calc(100% + 8px)", padding: "6px 10px", borderRadius: 8, fontSize: 12, whiteSpace: "nowrap", background: "var(--bar)", border: "1px solid var(--border)", color: "var(--fg)", pointerEvents: "none" }}>
-                {shotNote}
-              </div>
-            )}
-          </div>
-        </>
-      )}
 
       {/* Pen tool: the path being drawn, and the anchors of the path being edited with direct select */}
       {onCanvas && (penUI || nodeUI) && (
@@ -3149,8 +3085,28 @@ export default function Home() {
                 <path d="M15 6l-6 6 6 6" />
               </svg>
             </button>
+            {shotNote && (
+              <div style={{ position: "absolute", left: 0, bottom: "calc(100% + 8px)", padding: "6px 10px", borderRadius: 8, fontSize: 12, whiteSpace: "nowrap", background: "var(--bar)", border: "1px solid var(--border)", color: "var(--fg)", pointerEvents: "none" }}>
+                {shotNote}
+              </div>
+            )}
             {barOpen && (
               <div className="tb" role="toolbar" aria-label="Drawing tools">
+                <button className="tb-btn clickable" onClick={takeShot} title={shotMode === "download" ? "Save the drawing as a picture" : "Copy the drawing as a picture"} aria-label="Capture the drawing">
+                  <svg {...SVG_ICON}><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13.5" r="3.5" /></svg>
+                </button>
+                <button
+                  className="tb-btn tb-caret clickable"
+                  aria-label="Capture options"
+                  aria-expanded={tbPop?.kind === "shot"}
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    setTbPop((p) => (p?.kind === "shot" ? null : { kind: "shot", x: r.left + r.width / 2, b: window.innerHeight - r.top + 10 }));
+                  }}
+                >
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" style={{ transform: tbPop?.kind === "shot" ? "none" : "rotate(180deg)" }}><path d="M6 15l6-6 6 6" /></svg>
+                </button>
+                <span className="tb-sep" />
                 <button className={"tb-btn clickable" + (actTool === "pen" ? " active" : "")} onClick={() => pickRef.current("pen")} title="Pen (P): click for corners, click and drag for curves, click the first point to close" aria-label="Pen">
                   <svg {...SVG_ICON}><path d="M12 19l7-7 3 3-7 7-3-3z" /><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" /><path d="M2 2l7.6 7.6" /><circle cx="11" cy="11" r="2" /></svg>
                 </button>
@@ -3212,7 +3168,14 @@ export default function Home() {
           </div>
           {tbPop && (
             <div className="tb-pop" data-chrome="" style={{ left: Math.min(Math.max(tbPop.x, 110), window.innerWidth - 110), bottom: tbPop.b }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
-              {tbPop.kind === "brush" ? (
+              {tbPop.kind === "shot" ? (
+                (["download", "clipboard"] as const).map((m) => (
+                  <button key={m} className={"row clickable" + (shotMode === m ? " on" : "")} onClick={() => { setShotMode(m); setTbPop(null); }}>
+                    <span style={{ width: 14 }}>{shotMode === m ? "✓" : ""}</span>
+                    {m === "download" ? "Download PNG" : "Copy to clipboard"}
+                  </button>
+                ))
+              ) : tbPop.kind === "brush" ? (
                 STYLES.filter((x) => x.id !== "eraser").map((x) => (
                   <button
                     key={x.id}
