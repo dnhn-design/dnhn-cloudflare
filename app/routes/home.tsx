@@ -234,6 +234,7 @@ type Slice = {
   id: string;
   label: string;
   icon?: string;
+  iconPath?: string[]; // draw an icon from these SVG paths (24x24 box) instead of a text glyph
   iconColor?: string;
   fill?: string;
   active?: boolean;
@@ -275,7 +276,7 @@ function Ring(props: { slices: Slice[]; r0: number; r1: number; sizeProps?: SVGP
         const a1 = mid + step / 2 - gap / 2;
         const tx = rm * Math.cos(rad(mid));
         const ty = rm * Math.sin(rad(mid));
-        const hasIcon = !!s.icon;
+        const hasIcon = !!s.icon || !!s.iconPath;
         const hasLabel = s.label !== "";
         return (
           <g
@@ -293,7 +294,26 @@ function Ring(props: { slices: Slice[]; r0: number; r1: number; sizeProps?: SVGP
               d={wedge(r0, r1, a0, a1)}
               fill={s.fill}
             />
-            {hasIcon && (
+            {s.iconPath && (
+              <svg
+                x={tx - 10}
+                y={ty - (hasLabel ? 8 : 0) - 10}
+                width={20}
+                height={20}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="var(--fg)"
+                strokeWidth={1.9}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                style={{ pointerEvents: "none" }}
+              >
+                {s.iconPath.map((d) => (
+                  <path key={d} d={d} />
+                ))}
+              </svg>
+            )}
+            {s.icon && (
               <text
                 x={tx}
                 y={ty - (hasLabel ? 8 : 0)}
@@ -775,6 +795,8 @@ function spirographPts(cx: number, cy: number, radius: number): Pt[] {
   return out;
 }
 
+const UNDO_PATH = ["M9 14 4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 0 11H11"];
+const REDO_PATH = ["m15 14 5-5-5-5", "M20 9H9.5a5.5 5.5 0 0 0 0 11H13"];
 const SVG_ICON = { width: 17, height: 17, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 
 export default function Home() {
@@ -2553,8 +2575,8 @@ export default function Home() {
       close();
     },
   };
-  const undoSlice: Slice = { id: "undo", icon: "↶", label: "Undo", disabled: !hist.undo, onSelect: () => actionsRef.current.undo() };
-  const redoSlice: Slice = { id: "redo", icon: "↷", label: "Redo", disabled: !hist.redo, onSelect: () => actionsRef.current.redo() };
+  const undoSlice: Slice = { id: "undo", iconPath: UNDO_PATH, label: "Undo", disabled: !hist.undo, onSelect: () => actionsRef.current.undo() };
+  const redoSlice: Slice = { id: "redo", iconPath: REDO_PATH, label: "Redo", disabled: !hist.redo, onSelect: () => actionsRef.current.redo() };
   const clearSlice: Slice = {
     id: "clear",
     icon: "✕",
@@ -2806,6 +2828,7 @@ export default function Home() {
         .tb-btn.on { background: var(--border); }
         .tb-btn:disabled { opacity: 0.35; pointer-events: none; }
         .tb-caret { width: 14px; margin-left: -4px; border-radius: 5px; }
+        .tb-break { display: none; }
         .tb-sep { width: 1px; height: 18px; background: var(--border); margin: 0 3px; flex: none; }
         .tb-size { width: auto; padding: 0 8px; gap: 6px; font-size: 12px; font-variant-numeric: tabular-nums; touch-action: none; }
         .tb-size .dotbox { width: 16px; height: 16px; display: grid; place-items: center; }
@@ -2823,6 +2846,8 @@ export default function Home() {
           .tb-wrap { left: 16px; right: 16px; bottom: calc(52px + env(safe-area-inset-bottom, 0px)); align-items: flex-end; }
           .tb { flex-wrap: wrap; height: auto; padding: 3px; row-gap: 2px; justify-content: flex-start; }
           .tb-sep { display: none; }
+          .tb { justify-content: space-around; }
+          .tb-break { display: block; flex-basis: 100%; height: 0; }
         }
       `}</style>
 
@@ -3236,6 +3261,7 @@ export default function Home() {
                   <span className="dotbox"><span style={{ width: 2 + ((brush.size - 1) / 79) * 12, height: 2 + ((brush.size - 1) / 79) * 12, borderRadius: "50%", background: "currentColor", display: "block" }} /></span>
                   <span>{brush.size}</span>
                 </button>
+                <span className="tb-break" />
                 <button
                   className={"tb-btn clickable" + (grid !== "none" ? " on" : "")}
                   title="Grid: dots, ruled lines or squares"
@@ -3250,10 +3276,10 @@ export default function Home() {
                 </button>
                 <span className="tb-sep" />
                 <button className="tb-btn clickable" disabled={!hist.undo} onClick={() => actionsRef.current.undo()} title="Undo" aria-label="Undo">
-                  <svg {...SVG_ICON}><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+                  <svg {...SVG_ICON}>{UNDO_PATH.map((d) => <path key={d} d={d} />)}</svg>
                 </button>
                 <button className="tb-btn clickable" disabled={!hist.redo} onClick={() => actionsRef.current.redo()} title="Redo" aria-label="Redo">
-                  <svg {...SVG_ICON}><path d="m15 14 5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></svg>
+                  <svg {...SVG_ICON}>{REDO_PATH.map((d) => <path key={d} d={d} />)}</svg>
                 </button>
                 <button className="tb-btn clickable" onClick={() => actionsRef.current.clear()} title="Clear canvas (your signature stays)" aria-label="Clear canvas">
                   <svg {...SVG_ICON}><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /></svg>
