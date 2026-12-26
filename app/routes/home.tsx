@@ -2846,7 +2846,7 @@ export default function Home() {
           .tb-wrap { left: 16px; right: 16px; bottom: calc(52px + env(safe-area-inset-bottom, 0px)); align-items: flex-end; }
           .tb { flex-wrap: wrap; height: auto; padding: 3px; row-gap: 2px; justify-content: flex-start; }
           .tb-sep { display: none; }
-          .tb { justify-content: space-around; }
+          .tb { justify-content: flex-start; }
           .tb-break { display: block; flex-basis: 100%; height: 0; }
         }
       `}</style>
