@@ -2741,7 +2741,7 @@ export default function Home() {
         .sig-toast button.sig-x { background: transparent; color: var(--muted); padding: 6px 9px; }
         .sig-toast button.sig-x:hover { color: var(--fg); }
         @media (max-width: 600px) {
-          .sig-toast { bottom: calc(152px + env(safe-area-inset-bottom, 0px)); font-size: 13px; } /* sits above the toolbar and the signature */
+          .sig-toast { bottom: calc(190px + env(safe-area-inset-bottom, 0px)); font-size: 13px; } /* sits above the toolbar */
         }
         .pie-dark { fill: var(--pie-bg); stroke: var(--border); stroke-width: 1; transition: fill 0.12s; }
         .pie-dark:hover { fill: var(--pie-hover); }
@@ -2819,9 +2819,10 @@ export default function Home() {
         .tb-colors button { width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--border); padding: 0; color: var(--fg); font: inherit; font-size: 15px; line-height: 1; }
         .tb-colors button.on { border-color: var(--fg); box-shadow: 0 0 0 1px var(--bg) inset; }
         @media (max-width: ${PHONE_MAX}px) {
-          .tb-wrap { left: 16px; right: 16px; bottom: calc(104px + env(safe-area-inset-bottom, 0px)); }
-          .tb { overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
-          .tb::-webkit-scrollbar { display: none; }
+          /* sits right above the resume / theme row; the buttons wrap onto more rows instead of scrolling sideways */
+          .tb-wrap { left: 16px; right: 16px; bottom: calc(52px + env(safe-area-inset-bottom, 0px)); align-items: flex-end; }
+          .tb { flex-wrap: wrap; height: auto; padding: 3px; row-gap: 2px; justify-content: flex-start; }
+          .tb-sep { display: none; }
         }
       `}</style>
 
