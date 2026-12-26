@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type SVGProps } from "react";
 import Bento from "../Bento";
 import Maps from "../Maps";
 import { PORTFOLIO } from "../portfolio";
@@ -55,8 +55,11 @@ const TAB_BAR_H = 38;
 
 // ---- Signature (signs itself in the bottom-right corner when the page opens) ----
 const SIGNATURE_ON = true; // false = no signature at all
-const SIGNATURE_DELAY = 900; // ms to wait after the page opens before it starts signing
+const SIGNATURE_DELAY = 350; // ms to wait after the page opens before it starts signing
 const SIGNATURE_DURATION = 1500; // ms the signing animation takes
+const SPIRO_ON = true; // false = no spirograph intro
+const SPIRO_DURATION = 6000; // ms the spirograph takes to draw itself (it starts right after the signature)
+const SPIRO_RADIUS_VH = 0.54; // outer radius as a fraction of the window height (0.5 = exactly as tall as the window)
 const SIGNATURE_WIDTH_VW = 13; // signature width as a % of the window width...
 const SIGNATURE_MIN_W = 104; // ...but never smaller than this (px)...
 const SIGNATURE_MAX_W = 200; // ...or bigger than this (px)
@@ -125,11 +128,18 @@ type Rect = { x0: number; y0: number; x1: number; y1: number };
 // k = canvas pixels per path unit, (ox, oy) = where that bounding box starts inside the path's own coordinates.
 type ShapeFill = { d: string; x: number; y: number; k: number; ox: number; oy: number };
 // With `fill` set, the shape is what gets painted and `pts` (the pen's route) is only used to select / move it.
-type StrokeOp = { kind: "stroke"; id: number; brush: Brush; seed: number; pts: Pt[]; fill?: ShapeFill };
+// A bezier anchor. (ix, iy) / (ox, oy) are the in / out handles, relative to the anchor. s = smooth (the handles stay in line).
+type Anchor = { x: number; y: number; ix: number; iy: number; ox: number; oy: number; s?: boolean };
+type PenPath = { anchors: Anchor[]; closed: boolean };
+// For pen paths, `path` is the editable curve and `pts` is that curve flattened into short segments (so painting, selecting and erasing work like any other stroke).
+type StrokeOp = { kind: "stroke"; id: number; brush: Brush; seed: number; pts: Pt[]; fill?: ShapeFill; path?: PenPath };
 type MoveOp = { kind: "move"; ids: number[]; dx: number; dy: number };
 type DeleteOp = { kind: "delete"; ids: number[] };
-type Op = StrokeOp | MoveOp | DeleteOp | { kind: "clear" };
-type Tool = "draw" | "select";
+type ReshapeOp = { kind: "reshape"; id: number; path: PenPath }; // pen path edited with the direct select tool
+// keep: strokes that survive the clear (the corner signature, and the erasing done on it)
+type Op = StrokeOp | MoveOp | DeleteOp | ReshapeOp | { kind: "clear"; keep?: number[] };
+// "draw" = brush / eraser (the eraser is the brush with the "eraser" style), "pen" = bezier pen, "direct" = node select for pen paths
+type Tool = "draw" | "pen" | "select" | "direct";
 type Selection = { ids: number[]; x: number; y: number; w: number; h: number };
 type TabData = { ops: Op[]; cursor: number };
 type CanvasTab = { id: string; name: string };
@@ -200,6 +210,7 @@ type Slice = {
   fill?: string;
   active?: boolean;
   disabled?: boolean;
+  sizeCtl?: boolean; // the thickness slice: scroll or drag on it to change the brush size
   onSelect: () => void;
 };
 
@@ -221,8 +232,8 @@ function wedge(r0: number, r1: number, a0: number, a1: number) {
   );
 }
 
-function Ring(props: { slices: Slice[]; r0: number; r1: number }) {
-  const { slices, r0, r1 } = props;
+function Ring(props: { slices: Slice[]; r0: number; r1: number; sizeProps?: SVGProps<SVGGElement> }) {
+  const { slices, r0, r1, sizeProps } = props;
   const n = slices.length;
   const step = 360 / n;
   const gap = 2.5;
@@ -243,6 +254,7 @@ function Ring(props: { slices: Slice[]; r0: number; r1: number }) {
             key={s.id}
             className="clickable"
             onClick={s.onSelect}
+            {...(s.sizeCtl ? { ...sizeProps, "data-size-ctl": "" } : {})}
             style={{
               opacity: s.disabled ? 0.35 : 1,
               pointerEvents: s.disabled ? "none" : "auto",
@@ -657,6 +669,86 @@ function snapLine(o: Pt, p: Pt) {
   return { pt: { x: o.x + ux * len, y: o.y + uy * len }, len, ux, uy };
 }
 
+// ---- Bezier pen paths ----
+const flatCache = new WeakMap<PenPath, Pt[]>();
+function flattenPath(path: PenPath): Pt[] {
+  const hit = flatCache.get(path);
+  if (hit) return hit;
+  const A = path.anchors;
+  const out: Pt[] = [{ x: A[0].x, y: A[0].y }];
+  const segs = path.closed ? A.length : A.length - 1;
+  for (let i = 0; i < segs; i++) {
+    const a = A[i];
+    const b = A[(i + 1) % A.length];
+    const x1 = a.x + a.ox, y1 = a.y + a.oy, x2 = b.x + b.ix, y2 = b.y + b.iy;
+    const len = Math.hypot(x1 - a.x, y1 - a.y) + Math.hypot(x2 - x1, y2 - y1) + Math.hypot(b.x - x2, b.y - y2);
+    const n = Math.max(2, Math.ceil(len / 3));
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      const u = 1 - t;
+      out.push({
+        x: u * u * u * a.x + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * b.x,
+        y: u * u * u * a.y + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * b.y,
+      });
+    }
+  }
+  flatCache.set(path, out);
+  return out;
+}
+
+// SVG path data for the anchors (used by the on-screen overlay while drawing / editing)
+function anchorsToD(A: Anchor[], closed: boolean, ox = 0, oy = 0) {
+  if (A.length === 0) return "";
+  let d = "M" + (A[0].x + ox) + " " + (A[0].y + oy);
+  const segs = closed ? A.length : A.length - 1;
+  for (let i = 0; i < segs; i++) {
+    const a = A[i];
+    const b = A[(i + 1) % A.length];
+    d +=
+      " C" + (a.x + a.ox + ox) + " " + (a.y + a.oy + oy) + " " + (b.x + b.ix + ox) + " " + (b.y + b.iy + oy) + " " + (b.x + ox) + " " + (b.y + oy);
+  }
+  return closed ? d + " Z" : d;
+}
+
+// Distance from (x, y) to the polyline pts (shifted by ox, oy)
+function distToPoly(x: number, y: number, pts: Pt[], ox: number, oy: number) {
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const ax = pts[i - 1].x + ox, ay = pts[i - 1].y + oy;
+    const dx = pts[i].x + ox - ax, dy = pts[i].y + oy - ay;
+    const l2 = dx * dx + dy * dy;
+    const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
+    best = Math.min(best, Math.hypot(x - (ax + t * dx), y - (ay + t * dy)));
+  }
+  return best;
+}
+
+// The intro drawing: a dense spirograph (hypotrochoid) around (cx, cy), as evenly spaced points
+function spirographPts(cx: number, cy: number, radius: number): Pt[] {
+  const R = 29, r = 11, d = 9, turns = 11;
+  const k = R - r;
+  const sc = radius / (k + d);
+  const raw: Pt[] = [];
+  const N = 40000;
+  for (let i = 0; i <= N; i++) {
+    const t = (i / N) * Math.PI * 2 * turns;
+    raw.push({ x: cx + (k * Math.cos(t) + d * Math.cos((k / r) * t)) * sc, y: cy + (k * Math.sin(t) - d * Math.sin((k / r) * t)) * sc });
+  }
+  const out: Pt[] = [raw[0]];
+  let acc = 0;
+  for (let i = 1; i < raw.length; i++) {
+    acc += Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y);
+    if (acc >= 3) {
+      out.push(raw[i]);
+      acc = 0;
+    }
+  }
+  out.push(raw[raw.length - 1]);
+  return out;
+}
+
+const SVG_ICON = { width: 17, height: 17, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round" } as const;
+
 export default function Home() {
   const textRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -687,6 +779,8 @@ export default function Home() {
     clear: () => {},
     refresh: () => {},
     deselect: () => {},
+    finishPen: () => {},
+    clearNode: () => {},
     deleteSelection: () => {},
     resign: () => {},
     openMenuCenter: () => {},
@@ -699,6 +793,13 @@ export default function Home() {
   const [sel, setSel] = useState<Selection | null>(null);
   const selRef = useRef<Selection | null>(null); // written by the drawing handlers
   const strokeIdRef = useRef(0);
+  // On-screen helpers for the pen tool: the path being drawn, and the anchors of the path being edited with direct select
+  const [penUI, setPenUI] = useState<{ anchors: Anchor[]; cursor: Pt | null } | null>(null);
+  const [nodeUI, setNodeUI] = useState<{ id: number; path: PenPath; ox: number; oy: number; idx: number } | null>(null);
+  const [tbPop, setTbPop] = useState<{ kind: "brush" | "color"; x: number; b: number } | null>(null); // toolbar drop-ups (x = centre, b = distance from the bottom of the window)
+  const [barOpen, setBarOpen] = useState(true); // the bottom toolbar can be hidden
+  const lastStyleRef = useRef<StyleId>("solid"); // brush style to come back to after the eraser
+  const pickRef = useRef<(t: "brush" | "pen" | "eraser" | "select") => void>(() => {});
 
   // ---- Signature (see the SIGNATURE_* knobs at the top of the file) ----
   const sigRef = useRef({ ids: new Set<number>(), signed: false, present: false }); // which strokes are the signature, and is it still there
@@ -1012,6 +1113,13 @@ export default function Home() {
     // The signature while it is being written: `op` is the finished shape, `strokes` the pen's route, `partial` how far the pen got
     let signing: { op: StrokeOp; strokes: StrokeOp[]; partial: StrokeOp[]; left: number; top: number; pw: number; ph: number; raf: number } | null = null;
     let revealLayer: HTMLCanvasElement | null = null;
+    // The spirograph intro while it is being drawn: `op` is the finished stroke, `n` how many of its points are painted so far
+    let spiro: { op: StrokeOp; n: number; raf: number } | null = null;
+    let introPending = false; // the spirograph is still to come after the signature
+    // Pen tool: the path being drawn (drag = the anchor whose handles are being pulled), and direct select's chosen path
+    let penDraft: { anchors: Anchor[]; drag: number | null; cursor: Pt | null } | null = null;
+    let node: { id: number; ox: number; oy: number; path: PenPath; idx: number } | null = null;
+    let nodeDrag: { kind: "anchor" | "in" | "out"; idx: number; moved: boolean } | null = null;
     let drawTipTimer = 0;
     let tipTimer = 0;
     let sigTimer = 0;
@@ -1023,6 +1131,7 @@ export default function Home() {
       selRef.current = s;
       setSel(s);
     };
+    const clearSel = () => setSelection(null);
 
     // History of the canvas tab being shown. Stored as strokes, so it survives resizing.
     const cur = (): TabData => {
@@ -1048,21 +1157,23 @@ export default function Home() {
     };
 
     // Replays history up to the cursor: which strokes exist, and where they are now.
+    const liveShape = new Map<number, PenPath>(); // pen paths being reshaped right now (before the edit is committed)
     const resolve = (d: TabData = cur()) => {
-      let start = 0;
-      for (let i = d.cursor - 1; i >= 0; i--) {
-        if (d.ops[i].kind === "clear") {
-          start = i + 1;
-          break;
-        }
-      }
-      const strokes: StrokeOp[] = [];
+      let strokes: StrokeOp[] = [];
       const offsets = new Map<number, Pt>();
       const gone = new Set<number>();
-      for (let i = start; i < d.cursor; i++) {
+      const shapes = new Map<number, PenPath>();
+      for (let i = 0; i < d.cursor; i++) {
         const op = d.ops[i];
-        if (op.kind === "stroke") {
+        if (op.kind === "clear") {
+          const keep = new Set(op.keep ?? []);
+          strokes = strokes.filter((st) => keep.has(st.id));
+          for (const id of [...offsets.keys()]) if (!keep.has(id)) offsets.delete(id);
+          for (const id of [...shapes.keys()]) if (!keep.has(id)) shapes.delete(id);
+        } else if (op.kind === "stroke") {
           strokes.push(op);
+        } else if (op.kind === "reshape") {
+          shapes.set(op.id, op.path);
         } else if (op.kind === "move") {
           for (const id of op.ids) {
             const o = offsets.get(id) ?? { x: 0, y: 0 };
@@ -1073,9 +1184,11 @@ export default function Home() {
         }
       }
       const out: { s: StrokeOp; ox: number; oy: number }[] = [];
-      for (const s of strokes) {
-        if (gone.has(s.id)) continue;
-        const o = offsets.get(s.id);
+      for (const s0 of strokes) {
+        if (gone.has(s0.id)) continue;
+        const o = offsets.get(s0.id);
+        const np = liveShape.get(s0.id) ?? shapes.get(s0.id);
+        const s = np ? { ...s0, path: np, pts: flattenPath(np) } : s0;
         out.push({ s, ox: o ? o.x : 0, oy: o ? o.y : 0 });
       }
       return out;
@@ -1100,6 +1213,9 @@ export default function Home() {
       // The signature while it is still being written (it joins the history once it is finished)
       if (signing && activeCanvasRef.current === "c1") {
         drawReveal(ctx, signing, col);
+      }
+      if (spiro && activeCanvasRef.current === "c1") {
+        paintStroke(ctx, spiro.op.brush, spiro.op.pts.slice(0, spiro.n), spiro.op.seed, col);
       }
     };
 
@@ -1259,7 +1375,70 @@ export default function Home() {
       d.cursor = d.ops.length;
       redraw();
       sync();
-      scheduleDrawTip(DRAW_TIP_DELAY); // the "draw anything" bar comes right after the signature
+      if (!introPending && !spiro) scheduleDrawTip(DRAW_TIP_DELAY); // the "draw anything" bar comes after the intro
+    }
+
+    // ----- Spirograph intro: drawn with the visitor's current brush right after the signature -----
+    function finishSpiro() {
+      const sp = spiro;
+      if (!sp) return;
+      cancelAnimationFrame(sp.raf);
+      spiro = null;
+      const d = dataRef.current.get("c1");
+      if (!d) return;
+      d.ops.length = d.cursor;
+      d.ops.push(sp.op);
+      d.cursor = d.ops.length;
+      redraw();
+      sync();
+      scheduleDrawTip(DRAW_TIP_DELAY);
+    }
+
+    function startSpiro() {
+      introPending = false;
+      if (!SPIRO_ON) {
+        scheduleDrawTip(DRAW_TIP_DELAY);
+        return;
+      }
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const radius = vw >= vh ? vh * SPIRO_RADIUS_VH : vw * 0.62;
+      const b = { ...brushRef.current };
+      if (b.style === "eraser") b.style = "solid";
+      strokeIdRef.current += 1;
+      const op: StrokeOp = { kind: "stroke", id: strokeIdRef.current, brush: b, seed: 7, pts: spirographPts(vw / 2, vh / 2, radius) };
+      spiro = { op, n: 1, raf: 0 };
+      if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        spiro.n = op.pts.length;
+        finishSpiro();
+        return;
+      }
+      const startAt = performance.now();
+      const frame = (now: number) => {
+        const sp = spiro;
+        if (!sp) return;
+        if (current || moving || penDraft) {
+          sp.raf = requestAnimationFrame(frame);
+          return;
+        }
+        const f = Math.min(1, (now - startAt) / SPIRO_DURATION);
+        const e = 0.72 * f + 0.28 * f * f * (3 - 2 * f);
+        sp.n = Math.max(2, Math.ceil(e * (op.pts.length - 1)) + 1);
+        if (f >= 1) {
+          finishSpiro();
+        } else {
+          redraw();
+          sp.raf = requestAnimationFrame(frame);
+        }
+      };
+      spiro.raf = requestAnimationFrame(frame);
+    }
+
+    // Touching the canvas (or undo / clear...) while the intro plays: it finishes instantly
+    function finishIntro() {
+      if (signing) finishSigning();
+      if (introPending) startSpiro();
+      if (spiro) finishSpiro();
     }
 
     // ----- "Draw anything" bar -----
@@ -1284,9 +1463,13 @@ export default function Home() {
     }
 
     // Writes the signature in the bottom-right corner, stroke by stroke
-    function startSigning() {
-      if (!SIGNATURE_ON) return;
+    function startSigning(intro = false) {
+      if (!SIGNATURE_ON) {
+        if (intro) startSpiro();
+        return;
+      }
       finishSigning();
+      introPending = intro;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const W = Math.min(SIGNATURE_MAX_W, Math.max(SIGNATURE_MIN_W, (vw * SIGNATURE_WIDTH_VW) / 100));
@@ -1314,6 +1497,7 @@ export default function Home() {
       signing = { op, strokes, partial: [], left, top, pw: SIGNATURE.w * k, ph: SIGNATURE.h * k, raf: 0 };
       if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         finishSigning(); // no animation for people who asked for less motion
+        if (introPending) startSpiro();
         return;
       }
 
@@ -1330,6 +1514,7 @@ export default function Home() {
         sg.partial = r.partial;
         if (r.done) {
           finishSigning();
+          if (introPending) startSpiro();
         } else {
           redraw();
           sg.raf = requestAnimationFrame(frame);
@@ -1483,38 +1668,139 @@ export default function Home() {
     resize();
     window.addEventListener("resize", resize);
 
+    // ----- Pen tool -----
+    const pushPenUI = () => setPenUI(penDraft ? { anchors: penDraft.anchors.map((a) => ({ ...a })), cursor: penDraft.cursor } : null);
+    const pushNodeUI = () => setNodeUI(node ? { id: node.id, path: node.path, ox: node.ox, oy: node.oy, idx: node.idx } : null);
+    let nodeRaf = 0;
+
+    function commitPath(path: PenPath) {
+      strokeIdRef.current += 1;
+      const b: Brush = { ...brushRef.current, style: "solid" };
+      commit({ kind: "stroke", id: strokeIdRef.current, brush: b, seed: 1, pts: flattenPath(path), path });
+      redraw();
+      onFirstDraw();
+    }
+
+    // Ends the path being drawn: kept as an open path (or thrown away if `discard`, or if it has fewer than 2 anchors)
+    function finishPen(discard = false) {
+      const dr = penDraft;
+      if (!dr) return;
+      penDraft = null;
+      pushPenUI();
+      if (!discard && dr.anchors.length >= 2) commitPath({ anchors: dr.anchors, closed: false });
+    }
+
+    function clearNode() {
+      if (!node && !nodeDrag) return;
+      cancelAnimationFrame(nodeRaf);
+      node = null;
+      nodeDrag = null;
+      if (liveShape.size) {
+        liveShape.clear();
+        redraw();
+      }
+      pushNodeUI();
+    }
+
+    function deleteAnchor() {
+      const nd = node;
+      if (!nd || nd.idx < 0) return;
+      const A = nd.path.anchors.filter((_, i) => i !== nd.idx);
+      if (A.length < 2) {
+        commit({ kind: "delete", ids: [nd.id] });
+        node = null;
+      } else {
+        const path: PenPath = { anchors: A, closed: nd.path.closed && A.length > 2 };
+        commit({ kind: "reshape", id: nd.id, path });
+        node = { ...nd, path, idx: -1 };
+      }
+      pushNodeUI();
+      redraw();
+    }
+
+    // Which anchor / handle of the chosen path is under the pointer?
+    function nodeHit(p: Pt, tol: number): { kind: "anchor" | "in" | "out"; idx: number } | null {
+      if (!node) return null;
+      const A = node.path.anchors;
+      for (let i = 0; i < A.length; i++) {
+        if (Math.hypot(p.x - (A[i].x + node.ox), p.y - (A[i].y + node.oy)) <= tol) return { kind: "anchor", idx: i };
+      }
+      for (let i = 0; i < A.length; i++) {
+        const a = A[i];
+        if ((a.ox || a.oy) && Math.hypot(p.x - (a.x + a.ox + node.ox), p.y - (a.y + a.oy + node.oy)) <= tol) return { kind: "out", idx: i };
+        if ((a.ix || a.iy) && Math.hypot(p.x - (a.x + a.ix + node.ox), p.y - (a.y + a.iy + node.oy)) <= tol) return { kind: "in", idx: i };
+      }
+      return null;
+    }
+
+    // The topmost pen path near the pointer
+    function pathAt(p: Pt, tol: number) {
+      const items = resolve();
+      for (let i = items.length - 1; i >= 0; i--) {
+        const { s, ox, oy } = items[i];
+        if (!s.path) continue;
+        if (distToPoly(p.x, p.y, s.pts, ox, oy) <= Math.max(tol, s.brush.size / 2 + 3)) return items[i];
+      }
+      return null;
+    }
+
     actionsRef.current = {
       undo: () => {
-        finishSigning();
+        finishIntro();
+        finishPen();
         const d = cur();
         if (current || moving || d.cursor === 0) return;
         d.cursor -= 1;
         setSelection(null);
+        clearNode();
         redraw();
         sync();
       },
       redo: () => {
-        finishSigning();
+        finishIntro();
+        finishPen();
         const d = cur();
         if (current || moving || d.cursor >= d.ops.length) return;
         d.cursor += 1;
         setSelection(null);
+        clearNode();
         redraw();
         sync();
       },
       clear: () => {
-        finishSigning();
+        finishIntro();
+        finishPen(true);
         if (current || moving) return;
-        commit({ kind: "clear" });
+        // Clear leaves the corner signature alone (and any erasing done on it). It can still be erased or selected by hand.
+        const keep: number[] = [];
+        const sg = sigRef.current;
+        if (cur() === dataRef.current.get("c1") && sg.signed) {
+          const items = resolve();
+          let first = -1;
+          items.forEach((it, i) => {
+            if (sg.ids.has(it.s.id)) {
+              keep.push(it.s.id);
+              if (first < 0) first = i;
+            }
+          });
+          if (first >= 0) items.forEach((it, i) => i > first && it.s.brush.style === "eraser" && keep.push(it.s.id));
+        }
+        commit({ kind: "clear", keep });
         setSelection(null);
+        clearNode();
         redraw();
       },
+      finishPen: () => finishPen(),
+      clearNode: () => clearNode(),
       refresh: () => {
         redraw();
         sync();
       },
-      deselect: () => setSelection(null),
-      resign: () => startSigning(),
+      deselect: () => {
+        setSelection(null);
+        clearNode();
+      },
+      resign: () => startSigning(false),
       openMenuCenter: () => {
         const touch = lastPtype === "touch";
         const R = touch ? PIE_R_TOUCH : PIE_R;
@@ -1525,7 +1811,11 @@ export default function Home() {
         setToast(null);
       },
       deleteSelection: () => {
-        finishSigning();
+        finishIntro();
+        if (node && node.idx >= 0) {
+          deleteAnchor();
+          return;
+        }
         const s = selRef.current;
         if (!s || current || moving) return;
         commit({ kind: "delete", ids: s.ids });
@@ -1561,11 +1851,23 @@ export default function Home() {
 
     // Abandon whatever stroke / drag is in progress without keeping it
     const discardInteraction = () => {
-      const had = drawing || !!current || !!moving || !!marquee;
+      const had = drawing || !!current || !!moving || !!marquee || !!nodeDrag;
       drawing = false;
       current = null;
       moving = null;
       marquee = null;
+      if (penDraft && penDraft.drag !== null) {
+        // the tap that started a long press isn't an anchor
+        penDraft.anchors.pop();
+        penDraft.drag = null;
+        if (penDraft.anchors.length === 0) penDraft = null;
+        pushPenUI();
+      }
+      if (nodeDrag) {
+        nodeDrag = null;
+        liveShape.clear();
+        pushNodeUI();
+      }
       showMarquee();
       hideGizmo();
       const box = selBoxRef.current;
@@ -1596,7 +1898,7 @@ export default function Home() {
       touchedRef.current = true; // they found the canvas on their own: no need for the "draw anything" bar
       window.clearTimeout(drawTipTimer);
       setToast((t) => (t === "draw" ? null : t));
-      finishSigning(); // touching the canvas while it is signing: it finishes instantly, then your stroke starts
+      finishIntro(); // touching the canvas during the intro: it finishes instantly, then your stroke starts
       const p = { x: e.clientX, y: e.clientY };
       canvas.setPointerCapture(e.pointerId);
 
@@ -1606,7 +1908,50 @@ export default function Home() {
         lpTimer = window.setTimeout(fireLongPress, LONG_PRESS_MS);
       }
 
-      if (toolRef.current === "select") {
+      const touchTol = e.pointerType === "touch" ? 16 : 9;
+      if (toolRef.current === "pen") {
+        const dr = penDraft;
+        if (dr && dr.anchors.length >= 2 && Math.hypot(p.x - dr.anchors[0].x, p.y - dr.anchors[0].y) <= touchTol) {
+          penDraft = null; // clicking the first anchor closes the path
+          pushPenUI();
+          commitPath({ anchors: dr.anchors, closed: true });
+          return;
+        }
+        const a: Anchor = { x: p.x, y: p.y, ix: 0, iy: 0, ox: 0, oy: 0 };
+        if (!penDraft) penDraft = { anchors: [a], drag: 0, cursor: p };
+        else {
+          penDraft.anchors.push(a);
+          penDraft.drag = penDraft.anchors.length - 1;
+          penDraft.cursor = p;
+        }
+        pushPenUI();
+        return;
+      }
+
+      if (toolRef.current === "direct") {
+        const hit = nodeHit(p, touchTol);
+        if (hit && node) {
+          nodeDrag = { kind: hit.kind, idx: hit.idx, moved: false };
+          if (hit.kind === "anchor") {
+            node = { ...node, idx: hit.idx };
+            pushNodeUI();
+          }
+          return;
+        }
+        const found = pathAt(p, touchTol);
+        if (found && found.s.path) {
+          clearSel();
+          node = { id: found.s.id, ox: found.ox, oy: found.oy, path: found.s.path, idx: -1 };
+          pushNodeUI();
+          return;
+        }
+        if (node) {
+          node = null;
+          pushNodeUI();
+        }
+      }
+
+      if (toolRef.current === "select" || toolRef.current === "direct") {
         const s = selRef.current;
         if (s && p.x >= s.x && p.x <= s.x + s.w && p.y >= s.y && p.y <= s.y + s.h) {
           moving = { x0: p.x, y0: p.y, dx: 0, dy: 0 };
@@ -1630,7 +1975,8 @@ export default function Home() {
     const onMove = (e: PointerEvent) => {
       if (!e.isPrimary) return;
       const p = { x: e.clientX, y: e.clientY };
-      const isSelect = toolRef.current === "select";
+      const isSelect = toolRef.current === "select" || toolRef.current === "direct";
+      const notBrush = toolRef.current !== "draw";
       if (lpTimer && lpStart && Math.hypot(p.x - lpStart.x, p.y - lpStart.y) > LONG_PRESS_SLOP) {
         cancelLongPress(); // finger moved: it's a stroke, not a long press
       }
@@ -1638,17 +1984,81 @@ export default function Home() {
       const ring = ringRef.current;
       if (ring) {
         ring.style.transform = "translate(" + p.x + "px, " + p.y + "px) translate(-50%, -50%)";
-        const overBar = !!tabBarRef.current && tabBarRef.current.contains(e.target as Node);
+        const overBar = !!(e.target as HTMLElement | null)?.closest?.("[data-chrome]");
         const hide =
           menuOpenRef.current ||
           overBar ||
           !onCanvasRef.current ||
-          isSelect ||
+          notBrush ||
           editingRef.current ||
           e.pointerType === "touch";
         ring.style.opacity = hide ? "0" : "1";
       }
 
+      if (nodeDrag && node) {
+        // direct select: pulling an anchor or one of its handles
+        const base = { x: p.x - node.ox, y: p.y - node.oy };
+        const A = node.path.anchors.map((a) => ({ ...a }));
+        const a = A[nodeDrag.idx];
+        if (nodeDrag.kind === "anchor") {
+          a.x = base.x;
+          a.y = base.y;
+        } else {
+          const out = nodeDrag.kind === "out";
+          const hx = base.x - a.x;
+          const hy = base.y - a.y;
+          if (out) {
+            a.ox = hx;
+            a.oy = hy;
+          } else {
+            a.ix = hx;
+            a.iy = hy;
+          }
+          if (e.altKey) a.s = false;
+          else if (a.s) {
+            const l = Math.hypot(hx, hy) || 1;
+            const other = (out ? Math.hypot(a.ix, a.iy) : Math.hypot(a.ox, a.oy)) || l; // the other handle keeps its length, mirrors the direction
+            if (out) {
+              a.ix = (-hx / l) * other;
+              a.iy = (-hy / l) * other;
+            } else {
+              a.ox = (-hx / l) * other;
+              a.oy = (-hy / l) * other;
+            }
+          }
+        }
+        node.path = { anchors: A, closed: node.path.closed };
+        liveShape.set(node.id, node.path);
+        nodeDrag.moved = true;
+        if (!nodeRaf)
+          nodeRaf = requestAnimationFrame(() => {
+            nodeRaf = 0;
+            redraw();
+          });
+        pushNodeUI();
+        return;
+      }
+      if (toolRef.current === "pen") {
+        if (penDraft) {
+          penDraft.cursor = p;
+          const di = penDraft.drag;
+          if (di !== null) {
+            // pulling out the handles of the anchor just placed: the two handles stay opposite each other
+            const a = penDraft.anchors[di];
+            const hx = p.x - a.x;
+            const hy = p.y - a.y;
+            if (Math.hypot(hx, hy) >= 4) {
+              a.ox = hx;
+              a.oy = hy;
+              a.ix = -hx;
+              a.iy = -hy;
+              a.s = true;
+            }
+          }
+          pushPenUI();
+        }
+        return;
+      }
       if (moving) {
         moving.dx = p.x - moving.x0;
         moving.dy = p.y - moving.y0;
@@ -1689,6 +2099,20 @@ export default function Home() {
       lpStart = null;
       drawing = false;
       hideGizmo();
+      if (penDraft && penDraft.drag !== null) {
+        penDraft.drag = null;
+        pushPenUI();
+      }
+      if (nodeDrag) {
+        const nd = nodeDrag;
+        nodeDrag = null;
+        cancelAnimationFrame(nodeRaf);
+        nodeRaf = 0;
+        if (node && nd.moved) commit({ kind: "reshape", id: node.id, path: node.path });
+        liveShape.clear();
+        redraw();
+        pushNodeUI();
+      }
       if (current) {
         const st = current;
         current = null;
@@ -1731,15 +2155,16 @@ export default function Home() {
       }
     };
 
-    // Scroll to change thickness: 1px per step, with a cooldown so trackpad momentum
-    // can't run away. Tune WHEEL_STEP / WHEEL_COOLDOWN at the top of the file.
+    // Scroll ON a brush size button (the toolbar one, or the pie menu's) to change thickness: 1px per step, with a
+    // cooldown so trackpad momentum can't run away. Tune WHEEL_STEP / WHEEL_COOLDOWN at the top of the file.
     let wheelAcc = 0;
     let lastStepAt = 0;
     const onWheel = (e: WheelEvent) => {
       if (!onCanvasRef.current) return; // let portfolio tabs scroll normally
       if (tabBarRef.current && tabBarRef.current.contains(e.target as Node)) return;
       e.preventDefault();
-      if (editingRef.current || toolRef.current === "select") return;
+      if (editingRef.current) return;
+      if (!(e.target as HTMLElement | null)?.closest?.("[data-size-ctl]")) return; // only the size button reacts to scrolling
       const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
       wheelAcc += e.deltaY * unit;
       if (Math.abs(wheelAcc) < WHEEL_STEP) return;
@@ -1804,9 +2229,13 @@ export default function Home() {
       if (typing) return; // let the text box handle its own keys
 
       if (e.key === "Escape") {
+        setTbPop(null);
         if (menuOpenRef.current) setMenu(null);
+        else if (penDraft) finishPen();
+        else if (node) clearNode();
         else if (selRef.current) setSelection(null);
         else if (toolRef.current === "select") setTool("draw");
+        else if (toolRef.current === "direct") setTool("pen");
         return;
       }
       if (!onCanvasRef.current) return;
@@ -1824,7 +2253,25 @@ export default function Home() {
         return;
       }
 
+      if (e.key === "Enter" && penDraft) {
+        e.preventDefault();
+        finishPen();
+        return;
+      }
       if (e.key === "Delete" || e.key === "Backspace") {
+        if (penDraft) {
+          e.preventDefault();
+          penDraft.anchors.pop(); // takes back the last anchor
+          penDraft.drag = null;
+          if (penDraft.anchors.length === 0) penDraft = null;
+          pushPenUI();
+          return;
+        }
+        if (node && node.idx >= 0) {
+          e.preventDefault();
+          deleteAnchor();
+          return;
+        }
         if (selRef.current) {
           e.preventDefault();
           actionsRef.current.deleteSelection();
@@ -1833,8 +2280,10 @@ export default function Home() {
       }
 
       const k = e.key.toLowerCase();
-      if (k === "v") setTool("select"); // V = select tool
-      else if (k === "b") setTool("draw"); // B = brush
+      if (k === "v") pickRef.current("select"); // V = select tool (direct select while the pen is active)
+      else if (k === "b") pickRef.current("brush"); // B = brush
+      else if (k === "p") pickRef.current("pen"); // P = pen
+      else if (k === "e") pickRef.current("eraser"); // E = eraser
       else if (e.key === "[") setBrush((b) => ({ ...b, size: Math.max(1, b.size - 1) }));
       else if (e.key === "]") setBrush((b) => ({ ...b, size: Math.min(80, b.size + 1) }));
     };
@@ -1852,13 +2301,11 @@ export default function Home() {
 
     // Sign the canvas a beat after the page opens (once per visit). The "draw anything" bar follows the signature.
     hintsOffRef.current = hintsSeen();
-    if (SIGNATURE_ON && !sigStartedRef.current) {
+    if (!sigStartedRef.current) {
       sigTimer = window.setTimeout(() => {
         sigStartedRef.current = true;
-        startSigning();
+        startSigning(true); // signature first, then the spirograph (and every refresh plays it again)
       }, SIGNATURE_DELAY);
-    } else if (!SIGNATURE_ON) {
-      scheduleDrawTip(SIGNATURE_DELAY);
     }
 
     return () => {
@@ -1867,6 +2314,9 @@ export default function Home() {
       window.clearTimeout(tipTimer);
       if (signing) cancelAnimationFrame(signing.raf);
       signing = null;
+      if (spiro) cancelAnimationFrame(spiro.raf);
+      spiro = null;
+      cancelAnimationFrame(nodeRaf);
       cancelAnimationFrame(liveRaf);
       cancelLongPress();
       window.removeEventListener("resize", resize);
@@ -1888,19 +2338,62 @@ export default function Home() {
     actionsRef.current.refresh();
   }, [theme]);
 
-  // Switching tools: crosshair + no brush ring for select; leaving select drops the selection
+  // Switching tools: crosshair + no brush ring for everything but the brush / eraser; leaving select drops the selection
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (canvas) canvas.style.cursor = tool === "select" ? "crosshair" : "";
-    if (tool === "select") {
-      if (ringRef.current) ringRef.current.style.opacity = "0";
-    } else {
-      actionsRef.current.deselect();
-    }
+    if (canvas) canvas.style.cursor = tool === "draw" ? "" : "crosshair";
+    if (tool !== "draw" && ringRef.current) ringRef.current.style.opacity = "0";
+    if (tool !== "pen") actionsRef.current.finishPen(); // leaving the pen keeps the path drawn so far
+    if (tool !== "direct") actionsRef.current.clearNode();
+    if (tool === "draw" || tool === "pen") actionsRef.current.deselect();
   }, [tool]);
+
+  // The brush style to come back to after using the eraser
+  useEffect(() => {
+    if (brush.style !== "eraser") lastStyleRef.current = brush.style;
+  }, [brush.style]);
+
+  // Toolbar / keyboard tool switching. Select while the pen is active becomes direct select (edit a pen path's anchors).
+  pickRef.current = (t) => {
+    setTbPop(null);
+    const cur = toolRef.current;
+    if (t === "select") {
+      setTool(cur === "pen" || cur === "direct" ? "direct" : "select");
+      return;
+    }
+    if (t === "eraser") {
+      if (brushRef.current.style !== "eraser") setBrush((b) => ({ ...b, style: "eraser" }));
+      setTool("draw");
+      return;
+    }
+    if (brushRef.current.style === "eraser") setBrush((b) => ({ ...b, style: lastStyleRef.current }));
+    setTool(t === "pen" ? "pen" : "draw");
+  };
+
+  // The toolbar can be hidden; remember it
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("dnhn-toolbar") === "hidden") setBarOpen(false);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  const toggleBar = () => {
+    setTbPop(null);
+    setBarOpen((o) => {
+      try {
+        localStorage.setItem("dnhn-toolbar", o ? "hidden" : "shown");
+      } catch {
+        /* ignore */
+      }
+      return !o;
+    });
+  };
 
   // ---------- Tab actions ----------
   const selectTab = (id: string) => {
+    actionsRef.current.finishPen();
+    setTbPop(null);
     setActiveTab(id);
     setMenu(null);
     actionsRef.current.deselect();
@@ -1942,56 +2435,89 @@ export default function Home() {
   // ---------- Pie menu content ----------
   const close = () => setMenu(null);
 
-  const mainSlices: Slice[] = [
-    {
-      id: "brush",
-      icon: "✎",
-      label: "Brush",
-      active: sub === "brush",
-      onSelect: () => setSub((s) => (s === "brush" ? null : "brush")),
+  // Which tool is active in the toolbar (the eraser is the brush with the "eraser" style)
+  const isEraser = brush.style === "eraser";
+  const actTool: "brush" | "eraser" | "pen" | "select" | "direct" = tool === "draw" ? (isEraser ? "eraser" : "brush") : tool;
+
+  // Scroll on a size button (handled in the canvas effect) or press and drag sideways on it to change the thickness
+  const sizeDragRef = useRef<{ x: number; size: number } | null>(null);
+  const sizeProps = {
+    onPointerDown: (e: ReactPointerEvent<Element>) => {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      sizeDragRef.current = { x: e.clientX, size: brushRef.current.size };
     },
-    {
-      id: "color",
-      icon: "●",
-      iconColor: cssColor(brush.color),
-      label: "Color",
-      active: sub === "color",
-      onSelect: () => setSub((s) => (s === "color" ? null : "color")),
+    onPointerMove: (e: ReactPointerEvent<Element>) => {
+      const d = sizeDragRef.current;
+      if (!d) return;
+      const size = Math.min(80, Math.max(1, Math.round(d.size + (e.clientX - d.x) / 3)));
+      setBrush((b) => (b.size === size ? b : { ...b, size }));
     },
-    {
-      id: "select",
-      icon: "⬚",
-      label: "Select",
-      active: tool === "select",
-      onSelect: () => {
-        setTool((t) => (t === "select" ? "draw" : "select"));
-        close();
-      },
+    onPointerUp: () => {
+      sizeDragRef.current = null;
     },
-    {
-      id: "undo",
-      icon: "↶",
-      label: "Undo",
-      disabled: !hist.undo,
-      onSelect: () => actionsRef.current.undo(),
+    onPointerCancel: () => {
+      sizeDragRef.current = null;
     },
-    {
-      id: "redo",
-      icon: "↷",
-      label: "Redo",
-      disabled: !hist.redo,
-      onSelect: () => actionsRef.current.redo(),
+  };
+
+  // The pie menu follows the active tool: what it offers depends on what the toolbar has selected
+  const brushSlice: Slice = {
+    id: "brush",
+    icon: "✎",
+    label: "Brush",
+    active: sub === "brush",
+    onSelect: () => setSub((s) => (s === "brush" ? null : "brush")),
+  };
+  const colorSlice: Slice = {
+    id: "color",
+    icon: "●",
+    iconColor: cssColor(brush.color),
+    label: "Color",
+    active: sub === "color",
+    onSelect: () => setSub((s) => (s === "color" ? null : "color")),
+  };
+  const sizeSlice: Slice = { id: "size", icon: String(brush.size), label: "Size", sizeCtl: true, onSelect: () => {} };
+  const selectSlice: Slice = {
+    id: "select",
+    icon: tool === "direct" ? "▷" : "⬚",
+    label: tool === "pen" || tool === "direct" ? "Nodes" : "Select",
+    active: tool === "select" || tool === "direct",
+    onSelect: () => {
+      if (tool === "select") setTool("draw");
+      else if (tool === "direct") setTool("pen");
+      else pickRef.current("select");
+      close();
     },
-    {
-      id: "clear",
-      icon: "✕",
-      label: "Clear",
-      onSelect: () => {
-        actionsRef.current.clear();
-        close();
-      },
+  };
+  const deleteSlice: Slice = {
+    id: "delete",
+    icon: "⌫",
+    label: "Delete",
+    disabled: !sel && !(nodeUI && nodeUI.idx >= 0),
+    onSelect: () => {
+      actionsRef.current.deleteSelection();
+      close();
     },
-  ];
+  };
+  const undoSlice: Slice = { id: "undo", icon: "↶", label: "Undo", disabled: !hist.undo, onSelect: () => actionsRef.current.undo() };
+  const redoSlice: Slice = { id: "redo", icon: "↷", label: "Redo", disabled: !hist.redo, onSelect: () => actionsRef.current.redo() };
+  const clearSlice: Slice = {
+    id: "clear",
+    icon: "✕",
+    label: "Clear",
+    onSelect: () => {
+      actionsRef.current.clear();
+      close();
+    },
+  };
+  const mainSlices: Slice[] =
+    actTool === "eraser"
+      ? [sizeSlice, brushSlice, selectSlice, undoSlice, redoSlice, clearSlice] // no color for the eraser
+      : actTool === "pen"
+        ? [colorSlice, sizeSlice, brushSlice, selectSlice, undoSlice, redoSlice, clearSlice]
+        : actTool === "select" || actTool === "direct"
+          ? [selectSlice, deleteSlice, brushSlice, undoSlice, redoSlice, clearSlice]
+          : [brushSlice, colorSlice, sizeSlice, selectSlice, undoSlice, redoSlice, clearSlice];
 
   const brushSlices: Slice[] = STYLES.map((s) => ({
     id: s.id,
@@ -2012,7 +2538,7 @@ export default function Home() {
       active: brush.color === c,
       onSelect: () => {
         setBrush((b) => ({ ...b, color: c, style: b.style === "eraser" ? "solid" : b.style }));
-        setTool("draw");
+        setTool((t) => (t === "pen" || t === "direct" ? t : "draw"));
         close();
       },
     })),
@@ -2141,7 +2667,7 @@ export default function Home() {
           to { opacity: 1; transform: translate(-50%, 0); }
         }
         .sig-toast {
-          position: fixed; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom, 0px)); z-index: 7;
+          position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 7;
           display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 18px; border-radius: 999px;
           background: var(--bar); border: 1px solid var(--border); color: var(--fg);
           backdrop-filter: blur(10px); box-shadow: 0 10px 30px rgba(0,0,0,0.3);
@@ -2155,7 +2681,7 @@ export default function Home() {
         .sig-toast button.sig-x { background: transparent; color: var(--muted); padding: 6px 9px; }
         .sig-toast button.sig-x:hover { color: var(--fg); }
         @media (max-width: 600px) {
-          .sig-toast { bottom: calc(112px + env(safe-area-inset-bottom, 0px)); font-size: 13px; } /* sits above the signature */
+          .sig-toast { bottom: calc(152px + env(safe-area-inset-bottom, 0px)); font-size: 13px; } /* sits above the toolbar and the signature */
         }
         .pie-dark { fill: var(--pie-bg); stroke: var(--border); stroke-width: 1; transition: fill 0.12s; }
         .pie-dark:hover { fill: var(--pie-hover); }
@@ -2211,6 +2737,34 @@ export default function Home() {
           background: var(--panel); color: var(--fg);
         }
         .icon-btn:hover { background: var(--border); }
+
+        /* Bottom toolbar (canvas tabs): sits to the right of the capture button */
+        .tb-wrap { position: fixed; left: 74px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 4; display: flex; align-items: center; gap: 6px; }
+        .tb { display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 3px; box-sizing: border-box; border-radius: 10px;
+          background: var(--bar); border: 1px solid var(--border); backdrop-filter: blur(10px); user-select: none; min-width: 0; }
+        .tb-btn { width: 28px; height: 28px; border: 0; border-radius: 7px; padding: 0; flex: none; display: inline-flex; align-items: center; justify-content: center;
+          background: transparent; color: var(--fg); font: inherit; }
+        .tb-btn:hover { background: var(--panel); }
+        .tb-btn.active { background: var(--fg); color: var(--bg); }
+        .tb-btn:disabled { opacity: 0.35; pointer-events: none; }
+        .tb-caret { width: 14px; margin-left: -4px; border-radius: 5px; }
+        .tb-sep { width: 1px; height: 18px; background: var(--border); margin: 0 3px; flex: none; }
+        .tb-size { width: auto; padding: 0 8px; gap: 6px; font-size: 12px; font-variant-numeric: tabular-nums; touch-action: none; }
+        .tb-size .dotbox { width: 16px; height: 16px; display: grid; place-items: center; }
+        .tb-swatch { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--fg); display: block; }
+        .tb-pop { position: fixed; transform: translateX(-50%); z-index: 7; padding: 4px; border-radius: 10px; background: var(--bar);
+          border: 1px solid var(--border); backdrop-filter: blur(10px); box-shadow: 0 10px 30px rgba(0,0,0,0.3); }
+        .tb-pop .row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 12px 7px 8px; border: 0; border-radius: 7px; background: transparent;
+          color: var(--fg); font: inherit; font-size: 13px; text-align: left; white-space: nowrap; }
+        .tb-pop .row:hover, .tb-pop .row.on { background: var(--panel); }
+        .tb-colors { display: grid; grid-template-columns: repeat(5, 26px); gap: 6px; padding: 6px; }
+        .tb-colors button { width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--border); padding: 0; color: var(--fg); font: inherit; font-size: 15px; line-height: 1; }
+        .tb-colors button.on { border-color: var(--fg); box-shadow: 0 0 0 1px var(--bg) inset; }
+        @media (max-width: ${PHONE_MAX}px) {
+          .tb-wrap { left: 16px; right: 16px; bottom: calc(104px + env(safe-area-inset-bottom, 0px)); }
+          .tb { overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
+          .tb::-webkit-scrollbar { display: none; }
+        }
       `}</style>
 
       <canvas
@@ -2355,15 +2909,20 @@ export default function Home() {
           left: 0,
           top: 0,
           display: "none",
-          border: "1.5px dashed var(--fg)",
           background: "rgba(72,219,251,0.12)",
           pointerEvents: "none",
           zIndex: 4,
         }}
-      />
+      >
+        {/* Drawn as SVG so all four sides always show, whatever the screen's pixel density (CSS dashed borders drop sides on some phones) */}
+        <svg width="100%" height="100%" style={{ position: "absolute", inset: 0, overflow: "visible" }}>
+          <rect width="100%" height="100%" fill="none" stroke="var(--bg)" strokeOpacity={0.7} strokeWidth={3.5} />
+          <rect width="100%" height="100%" fill="none" stroke="var(--fg)" strokeWidth={1.5} strokeDasharray="5 4" />
+        </svg>
+      </div>
 
       {/* Box around the selected drawing (drag inside it to move, Delete to remove) */}
-      {sel && tool === "select" && (
+      {sel && (tool === "select" || tool === "direct") && (
         <div
           ref={selBoxRef}
           style={{
@@ -2372,12 +2931,14 @@ export default function Home() {
             top: sel.y,
             width: sel.w,
             height: sel.h,
-            border: "1.5px dashed var(--fg)",
-            outline: "1px solid var(--bg)",
             pointerEvents: "none",
             zIndex: 4,
           }}
         >
+          <svg width="100%" height="100%" style={{ position: "absolute", inset: 0, overflow: "visible" }}>
+            <rect width="100%" height="100%" fill="none" stroke="var(--bg)" strokeOpacity={0.7} strokeWidth={3.5} />
+            <rect width="100%" height="100%" fill="none" stroke="var(--fg)" strokeWidth={1.5} strokeDasharray="5 4" />
+          </svg>
           {/* On a touch screen there is no Delete key, so show a Delete button on the box */}
           {touchUI && (
             <button
@@ -2436,6 +2997,7 @@ export default function Home() {
           {shotMenu && <div style={{ position: "fixed", inset: 0, zIndex: 3 }} onPointerDown={() => setShotMenu(false)} />}
           <div
             className="shot-wrap"
+            data-chrome=""
             onContextMenu={(e) => e.stopPropagation()}
             style={{ position: "fixed", left: 16, bottom: "calc(16px + env(safe-area-inset-bottom, 0px))", zIndex: 4, display: "flex", alignItems: "center", gap: 2 }}
           >
@@ -2491,6 +3053,217 @@ export default function Home() {
         </>
       )}
 
+      {/* Pen tool: the path being drawn, and the anchors of the path being edited with direct select */}
+      {onCanvas && (penUI || nodeUI) && (
+        <svg aria-hidden="true" style={{ position: "fixed", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none", zIndex: 4, overflow: "visible", color: "var(--fg)" }}>
+          {penUI && (() => {
+            const A = penUI.anchors;
+            const last = A[A.length - 1];
+            const col = cssColor(brush.color);
+            const near = !!penUI.cursor && A.length >= 2 && Math.hypot(penUI.cursor.x - A[0].x, penUI.cursor.y - A[0].y) <= 9;
+            return (
+              <>
+                {A.length >= 2 && <path d={anchorsToD(A, false)} fill="none" stroke={col} strokeWidth={brush.size} strokeLinecap="round" strokeLinejoin="round" />}
+                {penUI.cursor && last && (
+                  <path
+                    d={"M" + last.x + " " + last.y + " C" + (last.x + last.ox) + " " + (last.y + last.oy) + " " + penUI.cursor.x + " " + penUI.cursor.y + " " + penUI.cursor.x + " " + penUI.cursor.y}
+                    fill="none"
+                    stroke={col}
+                    strokeOpacity={0.5}
+                    strokeWidth={brush.size}
+                    strokeLinecap="round"
+                  />
+                )}
+                {last && (last.ox || last.oy) && (
+                  <>
+                    <line x1={last.x + last.ix} y1={last.y + last.iy} x2={last.x + last.ox} y2={last.y + last.oy} stroke="currentColor" strokeWidth={1} />
+                    <circle cx={last.x + last.ix} cy={last.y + last.iy} r={3} fill="currentColor" />
+                    <circle cx={last.x + last.ox} cy={last.y + last.oy} r={3} fill="currentColor" />
+                  </>
+                )}
+                {A.map((a, i) => (
+                  <rect key={i} x={a.x - 4} y={a.y - 4} width={8} height={8} fill={i === 0 && near ? "var(--fg)" : "var(--bg)"} stroke="currentColor" strokeWidth={1.5} />
+                ))}
+                {near && <circle cx={A[0].x} cy={A[0].y} r={10} fill="none" stroke="currentColor" strokeWidth={1.5} />}
+              </>
+            );
+          })()}
+          {nodeUI && (
+            <>
+              <path d={anchorsToD(nodeUI.path.anchors, nodeUI.path.closed, nodeUI.ox, nodeUI.oy)} fill="none" stroke="#48dbfb" strokeWidth={1.25} />
+              {nodeUI.path.anchors.map((a, i) => {
+                const ax = a.x + nodeUI.ox;
+                const ay = a.y + nodeUI.oy;
+                return (
+                  <g key={i}>
+                    {(a.ox || a.oy) && (
+                      <>
+                        <line x1={ax} y1={ay} x2={ax + a.ox} y2={ay + a.oy} stroke="#48dbfb" strokeWidth={1} />
+                        <circle cx={ax + a.ox} cy={ay + a.oy} r={3.5} fill="var(--bg)" stroke="#48dbfb" strokeWidth={1.5} />
+                      </>
+                    )}
+                    {(a.ix || a.iy) && (
+                      <>
+                        <line x1={ax} y1={ay} x2={ax + a.ix} y2={ay + a.iy} stroke="#48dbfb" strokeWidth={1} />
+                        <circle cx={ax + a.ix} cy={ay + a.iy} r={3.5} fill="var(--bg)" stroke="#48dbfb" strokeWidth={1.5} />
+                      </>
+                    )}
+                    <rect x={ax - 4.5} y={ay - 4.5} width={9} height={9} fill={i === nodeUI.idx ? "#48dbfb" : "var(--bg)"} stroke="#48dbfb" strokeWidth={1.5} />
+                  </g>
+                );
+              })}
+            </>
+          )}
+        </svg>
+      )}
+      {/* A finger can't press Enter: a Done button next to the path being drawn */}
+      {onCanvas && penUI && touchUI && penUI.anchors.length >= 2 && (
+        <button
+          className="clickable"
+          onClick={() => actionsRef.current.finishPen()}
+          style={{
+            position: "fixed",
+            left: Math.min(Math.max(penUI.anchors[penUI.anchors.length - 1].x - 30, 12), window.innerWidth - 90),
+            top: Math.max(penUI.anchors[penUI.anchors.length - 1].y - 52, barH + 8),
+            zIndex: 5, padding: "7px 14px", borderRadius: 999, border: "1px solid var(--border)", background: "var(--bar)", color: "var(--fg)", font: "inherit", fontSize: 13, fontWeight: 600,
+          }}
+        >
+          Done
+        </button>
+      )}
+
+      {/* Toolbar (canvas tabs): tools, brush options, color, thickness, undo / redo / clear. The little arrow hides it. */}
+      {onCanvas && (
+        <>
+          {tbPop && <div style={{ position: "fixed", inset: 0, zIndex: 3 }} onPointerDown={() => setTbPop(null)} />}
+          <div className="tb-wrap" data-chrome="" onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
+            <button
+              className="icon-btn clickable"
+              onClick={toggleBar}
+              aria-label={barOpen ? "Hide toolbar" : "Show toolbar"}
+              aria-expanded={barOpen}
+              title={barOpen ? "Hide toolbar" : "Show toolbar"}
+              style={{ border: "1px solid var(--border)", height: 34, width: 24 }}
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" style={{ transform: barOpen ? "none" : "rotate(180deg)" }}>
+                <path d="M15 6l-6 6 6 6" />
+              </svg>
+            </button>
+            {barOpen && (
+              <div className="tb" role="toolbar" aria-label="Drawing tools">
+                <button className={"tb-btn clickable" + (actTool === "pen" ? " active" : "")} onClick={() => pickRef.current("pen")} title="Pen (P): click for corners, click and drag for curves, click the first point to close" aria-label="Pen">
+                  <svg {...SVG_ICON}><path d="M12 19l7-7 3 3-7 7-3-3z" /><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" /><path d="M2 2l7.6 7.6" /><circle cx="11" cy="11" r="2" /></svg>
+                </button>
+                <button className={"tb-btn clickable" + (actTool === "brush" ? " active" : "")} onClick={() => pickRef.current("brush")} title={"Brush (B): " + (STYLES.find((x) => x.id === (isEraser ? lastStyleRef.current : brush.style))?.label ?? "")} aria-label="Brush">
+                  <svg {...SVG_ICON}><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08" /><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z" /></svg>
+                </button>
+                <button
+                  className="tb-btn tb-caret clickable"
+                  aria-label="Brush types"
+                  aria-expanded={tbPop?.kind === "brush"}
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    setTbPop((p) => (p?.kind === "brush" ? null : { kind: "brush", x: r.left + r.width / 2, b: window.innerHeight - r.top + 10 }));
+                  }}
+                >
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" style={{ transform: tbPop?.kind === "brush" ? "none" : "rotate(180deg)" }}><path d="M6 15l6-6 6 6" /></svg>
+                </button>
+                <button className={"tb-btn clickable" + (actTool === "eraser" ? " active" : "")} onClick={() => pickRef.current("eraser")} title="Eraser (E)" aria-label="Eraser">
+                  <svg {...SVG_ICON}><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" /><path d="M22 21H7" /><path d="m5 11 9 9" /></svg>
+                </button>
+                <button
+                  className={"tb-btn clickable" + (actTool === "select" || actTool === "direct" ? " active" : "")}
+                  onClick={() => pickRef.current("select")}
+                  title={actTool === "pen" || actTool === "direct" ? "Direct select (V): edit a pen path's anchors and handles" : "Select (V): drag a box to select, drag a selection to move it"}
+                  aria-label={actTool === "pen" || actTool === "direct" ? "Direct select" : "Select"}
+                >
+                  <svg {...SVG_ICON} fill={actTool === "direct" || actTool === "pen" ? "none" : "currentColor"}><path d="M5 3l14 8-6.5 1.8L10 19z" /></svg>
+                </button>
+                <span className="tb-sep" />
+                <button
+                  className="tb-btn clickable"
+                  disabled={actTool === "eraser" || actTool === "select" || actTool === "direct"}
+                  title="Color"
+                  aria-label="Color"
+                  aria-expanded={tbPop?.kind === "color"}
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    setTbPop((p) => (p?.kind === "color" ? null : { kind: "color", x: r.left + r.width / 2, b: window.innerHeight - r.top + 10 }));
+                  }}
+                >
+                  <span className="tb-swatch" style={{ background: cssColor(brush.color) }} />
+                </button>
+                <button className="tb-btn tb-size clickable" data-size-ctl="" title="Thickness: scroll or drag on it" aria-label={"Brush thickness " + brush.size + " pixels"} {...sizeProps}>
+                  <span className="dotbox"><span style={{ width: 2 + ((brush.size - 1) / 79) * 12, height: 2 + ((brush.size - 1) / 79) * 12, borderRadius: "50%", background: "currentColor", display: "block" }} /></span>
+                  <span>{brush.size}</span>
+                </button>
+                <span className="tb-sep" />
+                <button className="tb-btn clickable" disabled={!hist.undo} onClick={() => actionsRef.current.undo()} title="Undo" aria-label="Undo">
+                  <svg {...SVG_ICON}><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+                </button>
+                <button className="tb-btn clickable" disabled={!hist.redo} onClick={() => actionsRef.current.redo()} title="Redo" aria-label="Redo">
+                  <svg {...SVG_ICON}><path d="m15 14 5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></svg>
+                </button>
+                <button className="tb-btn clickable" onClick={() => actionsRef.current.clear()} title="Clear canvas (your signature stays)" aria-label="Clear canvas">
+                  <svg {...SVG_ICON}><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /></svg>
+                </button>
+              </div>
+            )}
+          </div>
+          {tbPop && (
+            <div className="tb-pop" data-chrome="" style={{ left: Math.min(Math.max(tbPop.x, 110), window.innerWidth - 110), bottom: tbPop.b }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
+              {tbPop.kind === "brush" ? (
+                STYLES.filter((x) => x.id !== "eraser").map((x) => (
+                  <button
+                    key={x.id}
+                    className={"row clickable" + (actTool === "brush" && brush.style === x.id ? " on" : "")}
+                    onClick={() => {
+                      setBrush((b) => ({ ...b, style: x.id }));
+                      setTool("draw");
+                      setTbPop(null);
+                    }}
+                  >
+                    <span style={{ width: 14 }}>{brush.style === x.id ? "✓" : ""}</span>
+                    {x.label}
+                  </button>
+                ))
+              ) : (
+                <div className="tb-colors">
+                  {COLORS.map((c) => (
+                    <button
+                      key={c}
+                      className={"clickable" + (brush.color === c ? " on" : "")}
+                      aria-label={c === "ink" ? "Ink (follows the theme)" : c}
+                      style={{ background: cssColor(c) }}
+                      onClick={() => {
+                        setBrush((b) => ({ ...b, color: c, style: b.style === "eraser" ? "solid" : b.style }));
+                        setTool((t) => (t === "pen" || t === "direct" ? t : "draw"));
+                        setTbPop(null);
+                      }}
+                    />
+                  ))}
+                  <button
+                    className="clickable"
+                    aria-label="Custom color"
+                    onClick={() => {
+                      const input = colorInputRef.current;
+                      if (input) {
+                        input.style.left = tbPop.x + "px";
+                        input.style.top = window.innerHeight - tbPop.b + "px";
+                        input.click();
+                      }
+                      setTbPop(null);
+                    }}
+                  >
+                    +
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
       {/* Bar that slides up from the bottom: the "that was my signature" joke, or the tools tip */}
       {toast && onCanvas && (
         <div key={toast} className="sig-toast" role="status" onContextMenu={(e) => e.stopPropagation()}>
@@ -2513,6 +3286,7 @@ export default function Home() {
       <div
         ref={tabBarRef}
         className="tabbar"
+        data-chrome=""
         style={{
           position: "fixed",
           top: 0,
@@ -2682,7 +3456,7 @@ export default function Home() {
         onChange={(e) => {
           const v = e.target.value;
           setBrush((b) => ({ ...b, color: v, style: b.style === "eraser" ? "solid" : b.style }));
-          setTool("draw");
+          setTool((t) => (t === "pen" || t === "direct" ? t : "draw"));
         }}
         style={{
           position: "fixed",
@@ -2759,7 +3533,7 @@ export default function Home() {
           >
             {menu.touch ? (
               <>
-                {sub === null && <Ring slices={mainSlices} r0={TOUCH_RING.r0} r1={TOUCH_RING.r1} />}
+                {sub === null && <Ring slices={mainSlices.filter((s) => !s.sizeCtl)} r0={TOUCH_RING.r0} r1={TOUCH_RING.r1} />}
                 {sub === "brush" && <Ring slices={brushSlices} r0={TOUCH_RING.r0} r1={TOUCH_RING.r1} />}
                 {sub === "color" && <Ring slices={colorSlices} r0={TOUCH_RING.r0} r1={TOUCH_RING.r1} />}
 
@@ -2863,7 +3637,7 @@ export default function Home() {
               <>
                 {sub === "brush" && <Ring slices={brushSlices} r0={RING2.r0} r1={RING2.r1} />}
                 {sub === "color" && <Ring slices={colorSlices} r0={RING2.r0} r1={RING2.r1} />}
-                <Ring slices={mainSlices} r0={RING1.r0} r1={RING1.r1} />
+                <Ring slices={mainSlices} r0={RING1.r0} r1={RING1.r1} sizeProps={sizeProps} />
 
                 {/* Center: shows current brush, click to close */}
                 <g className="clickable" onClick={close} style={{ pointerEvents: "auto" }}>
