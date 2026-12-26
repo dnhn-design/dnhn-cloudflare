@@ -118,6 +118,34 @@ const COLORS = [
   "#ff6bd6",
 ];
 
+// Background guide for the canvas (the toolbar's grid button)
+const GRIDS = [
+  { id: "none", label: "No grid" },
+  { id: "dots", label: "Dots" },
+  { id: "lines", label: "Ruled lines" },
+  { id: "squares", label: "Squares" },
+] as const;
+type GridId = (typeof GRIDS)[number]["id"];
+const GRID_STEP = 24; // px between dots / lines
+const GRID_RGB: Record<"dark" | "light", string> = { dark: "245,245,247", light: "22,22,29" };
+const GRID_ALPHA = 0.16; // how visible the guide is (0 - 1)
+
+function drawGrid(c: CanvasRenderingContext2D, mode: GridId, w: number, h: number, theme: "dark" | "light") {
+  if (mode === "none") return;
+  c.fillStyle = "rgba(" + GRID_RGB[theme] + "," + GRID_ALPHA + ")";
+  if (mode === "dots") {
+    for (let y = GRID_STEP / 2; y < h; y += GRID_STEP)
+      for (let x = GRID_STEP / 2; x < w; x += GRID_STEP) {
+        c.beginPath();
+        c.arc(x, y, 1.1, 0, Math.PI * 2);
+        c.fill();
+      }
+    return;
+  }
+  if (mode === "squares") for (let x = GRID_STEP; x < w; x += GRID_STEP) c.fillRect(x, 0, 1, h);
+  for (let y = GRID_STEP; y < h; y += GRID_STEP) c.fillRect(0, y, w, 1);
+}
+
 type Theme = "dark" | "light";
 const inkFor = (t: Theme) => (t === "dark" ? "#f5f5f7" : "#16161d");
 
@@ -796,7 +824,10 @@ export default function Home() {
   // On-screen helpers for the pen tool: the path being drawn, and the anchors of the path being edited with direct select
   const [penUI, setPenUI] = useState<{ anchors: Anchor[]; cursor: Pt | null } | null>(null);
   const [nodeUI, setNodeUI] = useState<{ id: number; path: PenPath; ox: number; oy: number; idx: number } | null>(null);
-  const [tbPop, setTbPop] = useState<{ kind: "brush" | "color" | "shot"; x: number; b: number } | null>(null); // toolbar drop-ups (x = centre, b = distance from the bottom of the window)
+  const [tbPop, setTbPop] = useState<{ kind: "brush" | "color" | "shot" | "grid"; x: number; b: number } | null>(null); // toolbar drop-ups (x = centre, b = distance from the bottom of the window)
+  const [grid, setGrid] = useState<GridId>("none"); // dotted / ruled background
+  const gridRef = useRef<GridId>("none");
+  gridRef.current = grid;
   const [barOpen, setBarOpen] = useState(true); // the bottom toolbar can be hidden
   const [palette, setPalette] = useState<string[]>(COLORS); // the color slots; the "+" button swaps one out
   const lastStyleRef = useRef<StyleId>("solid"); // brush style to come back to after the eraser
@@ -897,6 +928,11 @@ export default function Home() {
               const bg = getComputedStyle(canvas.closest("main") ?? document.body).getPropertyValue("--bg").trim() || "#0b0b0f";
               c.fillStyle = bg;
               c.fillRect(0, 0, out.width, out.height);
+              c.save();
+              c.scale(dpr, dpr);
+              c.translate(0, -barH);
+              drawGrid(c, gridRef.current, window.innerWidth, window.innerHeight, themeRef.current);
+              c.restore();
               c.drawImage(canvas, 0, top, canvas.width, canvas.height - top, 0, 0, out.width, out.height);
               c.save();
               c.scale(dpr, dpr);
@@ -2379,6 +2415,23 @@ export default function Home() {
       /* ignore */
     }
   }, []);
+  useEffect(() => {
+    try {
+      const g = localStorage.getItem("dnhn-grid");
+      if (GRIDS.some((x) => x.id === g)) setGrid(g as GridId);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  const chooseGrid = (g: GridId) => {
+    setGrid(g);
+    setTbPop(null);
+    try {
+      localStorage.setItem("dnhn-grid", g);
+    } catch {
+      /* ignore */
+    }
+  };
   const toggleBar = () => {
     setTbPop(null);
     setBarOpen((o) => {
@@ -2644,13 +2697,13 @@ export default function Home() {
         main[data-theme="dark"] {
           --bg: #0b0b0f; --fg: #f5f5f7; --muted: rgba(245,245,247,0.6);
           --panel: rgba(255,255,255,0.06); --border: rgba(255,255,255,0.13);
-          --bar: rgba(16,16,22,0.96); --ph: #26262d;
+          --bar: rgba(16,16,22,0.96); --ph: #26262d; --grid: rgba(${GRID_RGB.dark},${GRID_ALPHA});
           --pie-bg: rgba(28,28,36,0.95); --pie-hover: rgba(78,78,104,0.98);
         }
         main[data-theme="light"] {
           --bg: #f4f4f1; --fg: #16161d; --muted: rgba(22,22,29,0.6);
           --panel: rgba(0,0,0,0.05); --border: rgba(0,0,0,0.14);
-          --bar: rgba(250,250,247,0.96); --ph: #d9d9d6;
+          --bar: rgba(250,250,247,0.96); --ph: #d9d9d6; --grid: rgba(${GRID_RGB.light},${GRID_ALPHA});
           --pie-bg: rgba(255,255,255,0.96); --pie-hover: rgba(222,222,232,0.98);
         }
 
@@ -2750,6 +2803,7 @@ export default function Home() {
           background: transparent; color: var(--fg); font: inherit; }
         .tb-btn:hover { background: var(--panel); }
         .tb-btn.active { background: var(--fg); color: var(--bg); }
+        .tb-btn.on { background: var(--border); }
         .tb-btn:disabled { opacity: 0.35; pointer-events: none; }
         .tb-caret { width: 14px; margin-left: -4px; border-radius: 5px; }
         .tb-sep { width: 1px; height: 18px; background: var(--border); margin: 0 3px; flex: none; }
@@ -2771,6 +2825,27 @@ export default function Home() {
         }
       `}</style>
 
+      {/* The grid sits behind the canvas, so erasing never wipes it */}
+      <div
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          zIndex: 0,
+          pointerEvents: "none",
+          visibility: onCanvas ? "visible" : "hidden",
+          backgroundImage:
+            grid === "dots"
+              ? "radial-gradient(circle, var(--grid) 1.1px, transparent 1.6px)"
+              : grid === "lines"
+                ? "linear-gradient(to bottom, transparent " + (GRID_STEP - 1) + "px, var(--grid) " + (GRID_STEP - 1) + "px)"
+                : grid === "squares"
+                  ? "linear-gradient(to bottom, transparent " + (GRID_STEP - 1) + "px, var(--grid) " + (GRID_STEP - 1) + "px), linear-gradient(to right, transparent " + (GRID_STEP - 1) + "px, var(--grid) " + (GRID_STEP - 1) + "px)"
+                  : "none",
+          backgroundSize: GRID_STEP + "px " + GRID_STEP + "px",
+          backgroundPosition: grid === "dots" ? "0 0" : "1px 1px",
+        }}
+      />
       <canvas
         ref={canvasRef}
         style={{
@@ -3160,6 +3235,18 @@ export default function Home() {
                   <span className="dotbox"><span style={{ width: 2 + ((brush.size - 1) / 79) * 12, height: 2 + ((brush.size - 1) / 79) * 12, borderRadius: "50%", background: "currentColor", display: "block" }} /></span>
                   <span>{brush.size}</span>
                 </button>
+                <button
+                  className={"tb-btn clickable" + (grid !== "none" ? " on" : "")}
+                  title="Grid: dots, ruled lines or squares"
+                  aria-label="Grid"
+                  aria-expanded={tbPop?.kind === "grid"}
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    setTbPop((p) => (p?.kind === "grid" ? null : { kind: "grid", x: r.left + r.width / 2, b: window.innerHeight - r.top + 10 }));
+                  }}
+                >
+                  <svg {...SVG_ICON} strokeWidth={2.6}><path d="M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01" /></svg>
+                </button>
                 <span className="tb-sep" />
                 <button className="tb-btn clickable" disabled={!hist.undo} onClick={() => actionsRef.current.undo()} title="Undo" aria-label="Undo">
                   <svg {...SVG_ICON}><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
@@ -3175,7 +3262,14 @@ export default function Home() {
           </div>
           {tbPop && (
             <div className="tb-pop" data-chrome="" style={{ left: Math.min(Math.max(tbPop.x, 110), window.innerWidth - 110), bottom: tbPop.b }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
-              {tbPop.kind === "shot" ? (
+              {tbPop.kind === "grid" ? (
+                GRIDS.map((g) => (
+                  <button key={g.id} className={"row clickable" + (grid === g.id ? " on" : "")} onClick={() => chooseGrid(g.id)}>
+                    <span style={{ width: 14 }}>{grid === g.id ? "✓" : ""}</span>
+                    {g.label}
+                  </button>
+                ))
+              ) : tbPop.kind === "shot" ? (
                 (["download", "clipboard"] as const).map((m) => (
                   <button key={m} className={"row clickable" + (shotMode === m ? " on" : "")} onClick={() => { setShotMode(m); setTbPop(null); }}>
                     <span style={{ width: 14 }}>{shotMode === m ? "✓" : ""}</span>
