@@ -798,6 +798,7 @@ export default function Home() {
   const [nodeUI, setNodeUI] = useState<{ id: number; path: PenPath; ox: number; oy: number; idx: number } | null>(null);
   const [tbPop, setTbPop] = useState<{ kind: "brush" | "color" | "shot"; x: number; b: number } | null>(null); // toolbar drop-ups (x = centre, b = distance from the bottom of the window)
   const [barOpen, setBarOpen] = useState(true); // the bottom toolbar can be hidden
+  const [palette, setPalette] = useState<string[]>(COLORS); // the color slots; the "+" button swaps one out
   const lastStyleRef = useRef<StyleId>("solid"); // brush style to come back to after the eraser
   const pickRef = useRef<(t: "brush" | "pen" | "eraser" | "select") => void>(() => {});
 
@@ -2510,14 +2511,20 @@ export default function Home() {
       close();
     },
   };
-  const mainSlices: Slice[] =
-    actTool === "eraser"
+  // On desktop the color picker is the middle of the pie, so the main ring has no Color slice there (touch keeps it: its middle is the back button)
+  const hasColor = actTool === "brush" || actTool === "pen";
+  const mainFor = (withColor: boolean): Slice[] => {
+    const col = withColor && hasColor ? [colorSlice] : [];
+    return actTool === "eraser"
       ? [sizeSlice, brushSlice, selectSlice, undoSlice, redoSlice, clearSlice] // no color for the eraser
       : actTool === "pen"
-        ? [colorSlice, sizeSlice, brushSlice, selectSlice, undoSlice, redoSlice, clearSlice]
+        ? [...col, sizeSlice, brushSlice, selectSlice, undoSlice, redoSlice, clearSlice]
         : actTool === "select" || actTool === "direct"
           ? [selectSlice, deleteSlice, brushSlice, undoSlice, redoSlice, clearSlice]
-          : [brushSlice, colorSlice, sizeSlice, selectSlice, undoSlice, redoSlice, clearSlice];
+          : [brushSlice, ...col, sizeSlice, selectSlice, undoSlice, redoSlice, clearSlice];
+  };
+  const mainSlices = mainFor(false);
+  const touchSlices = mainFor(true);
 
   const brushSlices: Slice[] = STYLES.map((s) => ({
     id: s.id,
@@ -2531,7 +2538,7 @@ export default function Home() {
   }));
 
   const colorSlices: Slice[] = [
-    ...COLORS.map((c) => ({
+    ...palette.map((c) => ({
       id: c,
       label: "",
       fill: cssColor(c),
@@ -3192,7 +3199,7 @@ export default function Home() {
                 ))
               ) : (
                 <div className="tb-colors">
-                  {COLORS.map((c) => (
+                  {palette.map((c) => (
                     <button
                       key={c}
                       className={"clickable" + (brush.color === c ? " on" : "")}
@@ -3418,6 +3425,12 @@ export default function Home() {
         tabIndex={-1}
         onChange={(e) => {
           const v = e.target.value;
+          // the new color takes the place of the slot in use (or the last slot, when ink is selected)
+          setPalette((pl) => {
+            const i = pl.indexOf(brushRef.current.color);
+            const at = i > 0 ? i : pl.length - 1;
+            return pl.map((c, k) => (k === at ? v : c));
+          });
           setBrush((b) => ({ ...b, color: v, style: b.style === "eraser" ? "solid" : b.style }));
           setTool((t) => (t === "pen" || t === "direct" ? t : "draw"));
         }}
@@ -3496,7 +3509,7 @@ export default function Home() {
           >
             {menu.touch ? (
               <>
-                {sub === null && <Ring slices={mainSlices.filter((s) => !s.sizeCtl)} r0={TOUCH_RING.r0} r1={TOUCH_RING.r1} />}
+                {sub === null && <Ring slices={touchSlices.filter((s) => !s.sizeCtl)} r0={TOUCH_RING.r0} r1={TOUCH_RING.r1} />}
                 {sub === "brush" && <Ring slices={brushSlices} r0={TOUCH_RING.r0} r1={TOUCH_RING.r1} />}
                 {sub === "color" && <Ring slices={colorSlices} r0={TOUCH_RING.r0} r1={TOUCH_RING.r1} />}
 
@@ -3602,9 +3615,9 @@ export default function Home() {
                 {sub === "color" && <Ring slices={colorSlices} r0={RING2.r0} r1={RING2.r1} />}
                 <Ring slices={mainSlices} r0={RING1.r0} r1={RING1.r1} sizeProps={sizeProps} />
 
-                {/* Center: shows current brush, click to close */}
-                <g className="clickable" onClick={close} style={{ pointerEvents: "auto" }}>
-                  <circle className="pie-center" r={30} />
+                {/* Center: the current color. Click it to open the color ring (the eraser / select have no color: it just closes) */}
+                <g className="clickable" onClick={() => (hasColor ? setSub((x) => (x === "color" ? null : "color")) : close())} style={{ pointerEvents: "auto" }}>
+                  <circle className="pie-center" r={30} style={hasColor && sub === "color" ? { stroke: "var(--fg)", strokeWidth: 2.5 } : undefined} />
                   {centerPreview}
                 </g>
               </>
