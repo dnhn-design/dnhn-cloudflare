@@ -3180,8 +3180,9 @@ export default function Home() {
                 )}
                 {last && (last.ox || last.oy) && (
                   <>
-                    <line x1={last.x + last.ix} y1={last.y + last.iy} x2={last.x + last.ox} y2={last.y + last.oy} stroke="currentColor" strokeWidth={1} />
-                    <circle cx={last.x + last.ix} cy={last.y + last.iy} r={3} fill="currentColor" />
+                    {(last.ix || last.iy) && <line x1={last.x} y1={last.y} x2={last.x + last.ix} y2={last.y + last.iy} stroke="currentColor" strokeWidth={1} />}
+                    <line x1={last.x} y1={last.y} x2={last.x + last.ox} y2={last.y + last.oy} stroke="currentColor" strokeWidth={1} />
+                    {(last.ix || last.iy) && <circle cx={last.x + last.ix} cy={last.y + last.iy} r={3} fill="currentColor" />}
                     <circle cx={last.x + last.ox} cy={last.y + last.oy} r={3} fill="currentColor" />
                   </>
                 )}
