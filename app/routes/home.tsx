@@ -2460,7 +2460,7 @@ export default function Home() {
   // Switching tools: crosshair + no brush ring for everything but the brush / eraser; leaving select drops the selection
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (canvas) canvas.style.cursor = tool === "draw" ? "" : "crosshair";
+    if (canvas) canvas.style.cursor = tool === "draw" || tool === "pen" ? "" : "crosshair"; // brush and pen use your custom cursor
     if (tool !== "draw" && ringRef.current) ringRef.current.style.opacity = "0";
     if (tool !== "pen") actionsRef.current.finishPen(); // leaving the pen keeps the path drawn so far
     if (tool !== "direct") actionsRef.current.clearNode();
@@ -3180,8 +3180,9 @@ export default function Home() {
                 )}
                 {last && (last.ox || last.oy) && (
                   <>
-                    <line x1={last.x + last.ix} y1={last.y + last.iy} x2={last.x + last.ox} y2={last.y + last.oy} stroke="currentColor" strokeWidth={1} />
-                    <circle cx={last.x + last.ix} cy={last.y + last.iy} r={3} fill="currentColor" />
+                    {(last.ix || last.iy) && <line x1={last.x} y1={last.y} x2={last.x + last.ix} y2={last.y + last.iy} stroke="currentColor" strokeWidth={1} />}
+                    <line x1={last.x} y1={last.y} x2={last.x + last.ox} y2={last.y + last.oy} stroke="currentColor" strokeWidth={1} />
+                    {(last.ix || last.iy) && <circle cx={last.x + last.ix} cy={last.y + last.iy} r={3} fill="currentColor" />}
                     <circle cx={last.x + last.ox} cy={last.y + last.oy} r={3} fill="currentColor" />
                   </>
                 )}
