@@ -317,17 +317,18 @@ export const PORTFOLIO: PortfolioTab[] = [
     kind: "maps",
     disclaimer:
       "An unofficial and unaffiliated personal project to design custom transit diagrams. Any names or iconography used are for informational purposes only. All trademarks belong to their respective owners.",
-    rows: [2, 1, 1, 2,2,2],
+    rows: [2, 1, 1, 1, 2, 2, 2],
     aspect: { 1: "2 / 1.5", 2: "4 / 3" }, // tile shape for a full-width row and a two-up row
     maps: [
       { title: "NYC Subway", src: "/maps/subway-2026.pdf", bg:"000000"}, // replace with e.g. "/maps/my-map.pdf"
       { title: "North Jersey", src: "/maps/2026_NJ.pdf", bg:"000000"},
       { title: "NYC Area", src: "/maps/0719_NYC_rail.pdf", bg:"000000"}, // full width
-      { title: "Amtrak", src: "/maps/2026_Amtrak_2.pdf", bg:"000000"},
-      { title: "Amtrak", src: "/maps/2026_Amtrak.pdf", bg:"000000"},
-      { title: "San Francisco", src: "/maps/2026_BART.pdf", bg:"000000"},
+      { title: "Amtrak", src: "/maps/Amtrak_v3.pdf", bg:"000000"}, // full width
+      { title: "San Francisco", src: "/maps/2026_BART.pdf", bg:"000000"}, // full width
       { title: "Chicago", src: "/maps/2026_Chicago.pdf", bg:"000000"},
       { title: "Washington DC", src: "/maps/2026-DCmetro.pdf", bg:"000000"},
+      { title: "NJ Transit Rail", src: "/maps/NJTransit_Map.pdf", bg:"000000"},
+      { title: "LIRR", src: "/maps/LIRR_2026.pdf", bg:"000000"},
       { title: "NYC Ferry", src: "/maps/NYC Ferry Network.pdf", bg:"000000"},
       { title: "Seoul Line 1", src: "/maps/seoul1.pdf", bg:"000000"}
     ],
