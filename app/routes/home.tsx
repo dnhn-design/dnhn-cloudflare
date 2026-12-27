@@ -2460,7 +2460,7 @@ export default function Home() {
   // Switching tools: crosshair + no brush ring for everything but the brush / eraser; leaving select drops the selection
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (canvas) canvas.style.cursor = tool === "draw" ? "" : "crosshair";
+    if (canvas) canvas.style.cursor = tool === "draw" || tool === "pen" ? "" : "crosshair"; // brush and pen use your custom cursor
     if (tool !== "draw" && ringRef.current) ringRef.current.style.opacity = "0";
     if (tool !== "pen") actionsRef.current.finishPen(); // leaving the pen keeps the path drawn so far
     if (tool !== "direct") actionsRef.current.clearNode();
